@@ -1,0 +1,106 @@
+package ares.presentacion;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.ui.ExtendedModelMap;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Frontera de CU-01-HU-01: qué devuelve el controlador y qué deja en el modelo.
+ * La regla del plazo de aviso se prueba en LoteTest y VencimientoServiceTest.
+ * Datos de V2: pan vencido (lote 3), pan que vence mañana (4), yogur priorizado (5) y leche (1).
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional
+class VencimientoControllerTest {
+
+    private static final Long FREDDY_ADMINISTRADOR = 1L;
+    private static final Long SUPERVISOR = 2L;
+    private static final Long AUXILIAR = 3L;
+
+    @Autowired private VencimientoController controller;
+    @Autowired private SesionUsuario sesionUsuario;
+    @PersistenceContext private EntityManager em;
+
+    private MockHttpSession sesionDe(Long usuarioId) {
+        MockHttpSession sesion = new MockHttpSession();
+        sesionUsuario.cambiarUsuario(sesion, usuarioId);
+        return sesion;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<FilaVencimiento> filasDe(ExtendedModelMap model) {
+        return (List<FilaVencimiento>) model.getAttribute("filas");
+    }
+
+    @Test
+    void listar_comoSupervisor_muestraLosLotesEnPlazoDelMasCercanoAlMasLejano() {
+        ExtendedModelMap model = new ExtendedModelMap();
+
+        assertEquals("vencimientos/lista", controller.listar(sesionDe(SUPERVISOR), model));
+
+        assertEquals(true, model.getAttribute("puedeConsultar"));
+        assertEquals(List.of(3L, 4L, 5L, 1L), filasDe(model).stream().map(FilaVencimiento::loteId).toList());
+        assertTrue(filasDe(model).get(0).vencido());
+    }
+
+    @Test
+    void listar_comoAdministrador_tambienPuedeConsultar() {
+        ExtendedModelMap model = new ExtendedModelMap();
+
+        controller.listar(sesionDe(FREDDY_ADMINISTRADOR), model);
+
+        assertEquals(true, model.getAttribute("puedeConsultar"));
+        assertFalse(filasDe(model).isEmpty());
+    }
+
+    @Test
+    void listar_comoAuxiliar_muestraElAvisoDePermisosYNoTraeLotes() {
+        ExtendedModelMap model = new ExtendedModelMap();
+
+        assertEquals("vencimientos/lista", controller.listar(sesionDe(AUXILIAR), model));
+
+        assertEquals(false, model.getAttribute("puedeConsultar"));
+        assertTrue(filasDe(model).isEmpty());
+    }
+
+    @Test
+    void listar_noIncluyeLotesSinFechaNiLotesLejanos() {
+        ExtendedModelMap model = new ExtendedModelMap();
+
+        controller.listar(sesionDe(SUPERVISOR), model);
+
+        List<String> productos = filasDe(model).stream().map(FilaVencimiento::producto).toList();
+        assertFalse(productos.contains("Queso campesino 500 g"));
+        assertFalse(productos.contains("Huevos AA x 30"));
+        assertFalse(productos.contains("Café molido 250 g"));
+    }
+
+    @Test
+    void listar_noCambiaElStockNiElHistorial() {
+        Long movimientosAntes = em.createQuery("select count(m) from MovimientoInventario m", Long.class)
+                .getSingleResult();
+        Long stockAntes = em.createQuery("select sum(l.cantidadDisponible) from Lote l", Long.class)
+                .getSingleResult();
+
+        controller.listar(sesionDe(SUPERVISOR), new ExtendedModelMap());
+        em.flush();
+
+        assertEquals(movimientosAntes, em.createQuery("select count(m) from MovimientoInventario m", Long.class)
+                .getSingleResult());
+        assertEquals(stockAntes, em.createQuery("select sum(l.cantidadDisponible) from Lote l", Long.class)
+                .getSingleResult());
+    }
+}
