@@ -10,6 +10,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.ExtendedModelMap;
 
+import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,14 +48,33 @@ class VencimientoControllerTest {
     }
 
     @Test
-    void listar_comoSupervisor_muestraLosLotesEnPlazoDelMasCercanoAlMasLejano() {
+    void listar_comoSupervisor_muestraLosLotesEnPlazoOrdenadosPorVencimiento() {
         ExtendedModelMap model = new ExtendedModelMap();
 
         assertEquals("vencimientos/lista", controller.listar(sesionDe(SUPERVISOR), model));
 
         assertEquals(true, model.getAttribute("puedeConsultar"));
-        assertEquals(List.of(3L, 4L, 5L, 1L), filasDe(model).stream().map(FilaVencimiento::loteId).toList());
-        assertTrue(filasDe(model).get(0).vencido());
+
+        // Los lotes que SÍ deben aparecer según los datos de V2 (pan vencido, pan que vence pronto,
+        // yogur priorizado y leche). No se afirma el id en una posición fija ni el estado "vencido"
+        // absoluto: las fechas de V2 son relativas a CURRENT_DATE y dependerían de la hora en que
+        // corre la prueba (el servidor de CI no está en la zona de Bogotá).
+        List<Long> ids = filasDe(model).stream().map(FilaVencimiento::loteId).toList();
+        assertTrue(ids.containsAll(List.of(1L, 3L, 4L, 5L)),
+                "Deben aparecer los lotes 1, 3, 4 y 5; llegaron: " + ids);
+
+        // Criterio de la historia: ordenados del vencimiento más cercano al más lejano.
+        List<LocalDate> fechas = filasDe(model).stream()
+                .map(FilaVencimiento::fechaVencimiento)
+                .toList();
+        assertEquals(fechas.stream().sorted(Comparator.naturalOrder()).toList(), fechas,
+                "Las filas deben venir ordenadas por fecha de vencimiento ascendente.");
+
+        // Como la lista va en orden ascendente, el primero es el de vencimiento más cercano:
+        // ningún otro lote de la lista vence antes que él.
+        FilaVencimiento primera = filasDe(model).get(0);
+        assertTrue(fechas.stream().allMatch(f -> !f.isBefore(primera.fechaVencimiento())),
+                "El primer lote debe ser el de vencimiento más cercano.");
     }
 
     @Test
