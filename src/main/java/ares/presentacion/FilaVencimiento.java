@@ -9,7 +9,17 @@ public record FilaVencimiento(Long loteId,
                               String producto,
                               LocalDate fechaVencimiento,
                               int diasRestantes,
-                              int cantidad) {
+                              int cantidad,
+                              boolean priorizado) {
+
+    /** Fila de un lote que no está priorizado (el constructor que existía antes de CU-01-HU-02). */
+    public FilaVencimiento(Long loteId,
+                           String producto,
+                           LocalDate fechaVencimiento,
+                           int diasRestantes,
+                           int cantidad) {
+        this(loteId, producto, fechaVencimiento, diasRestantes, cantidad, false);
+    }
 
     public static FilaVencimiento de(Lote lote, LocalDate hoy) {
         return new FilaVencimiento(
@@ -17,7 +27,8 @@ public record FilaVencimiento(Long loteId,
                 lote.getProducto().getNombre(),
                 lote.getFechaVencimiento(),
                 lote.getDiasRestantes(hoy),
-                lote.getCantidadDisponible());
+                lote.getCantidadDisponible(),
+                lote.isPriorizado());
     }
 
     public boolean vencido() {
