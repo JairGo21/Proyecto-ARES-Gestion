@@ -1,0 +1,1167 @@
+diff --git a/docs/CU01_IMPLEMENTACION.md b/docs/CU01_IMPLEMENTACION.md
+index 8231fff..2f3198c 100644
+--- a/docs/CU01_IMPLEMENTACION.md
++++ b/docs/CU01_IMPLEMENTACION.md
+@@ -28,3 +28,66 @@ prueba de la consulta en `PersistenciaTest`.
+ **Datos de prueba para validar (V2).** Aparecen el lote 3 (pan, vencido), el 4 (pan, vence mañana), el
+ 5 (yogur, ya priorizado) y el 1 (leche, vence en 3 días). No aparecen el 7 (huevos, fuera del plazo) ni
+ el 8 (queso, sin fecha).
++
++## CU-01-HU-02 · Priorizar lotes y registrar bajas
++
++**Alcance.** Desde la misma pantalla de HU-01, el supervisor y el administrador pueden priorizar un lote
++para venderlo primero y registrar la baja de una cantidad que ya no se puede vender. No incluye «quitar
++prioridad» ni toca la salida de ventas (CU-04). No necesita migración: `lote.priorizado` y el tipo
++`BAJA_VENCIMIENTO` ya existían.
++
++**Rutas.**
++
++- `POST /vencimientos/{loteId}/priorizar` → botón «Priorizar» (solo en lotes que no están priorizados).
++- `POST /vencimientos/{loteId}/baja` con `cantidad` (obligatoria) y `motivo` (opcional) → mini formulario
++  de cada fila.
++
++Ambas redirigen a `/vencimientos` y dejan el resultado como mensaje: `mensajeExito` («Lote priorizado.» /
++«Baja registrada.») o `error` (mensaje de la regla violada, falta de permisos o «Indica la cantidad de la
++baja.»).
++
++**Reglas (todas en `Lote`).**
++
++- `priorizarParaVenta(hoy)`: rechaza un lote sin existencias («El lote no tiene existencias para
++  priorizar.») o vencido («El lote ya venció: no se puede vender. Regístralo como baja.»); si no, llama a
++  `priorizar()`. Es idempotente.
++- `descontarExistencias(cantidad)` (ya existía): rechaza cantidades menores o iguales que cero y
++  mayores que la existencia; si el lote llega a 0, cierra sus alertas abiertas.
++- `evaluarAlertaVencimiento(hoy)`: deja las alertas de vencimiento acordes con la situación del lote
++  y devuelve la alerta nueva si la creó. Si el lote sale del plazo de aviso o queda en 0, cierra sus
++  alertas abiertas; si ya tiene una abierta del tipo correcto (`PROXIMO_A_VENCER` o `VENCIDO`), la conserva
++  y cierra las de otro tipo; si no, cierra las abiertas y crea la del tipo que corresponde.
++
++**Criterios de la historia.**
++
++1. Marcar un lote como priorizado: botón «Priorizar»; la fila muestra la etiqueta «Priorizado».
++2. Una baja no puede superar la existencia del lote: se rechaza sin cambiar nada.
++3. Una baja confirmada descuenta del stock y queda en el historial como `MovimientoInventario` de tipo
++   `BAJA_VENCIMIENTO`, con el usuario de la sesión y el motivo (si lo hubo).
++4. Un lote no atendido conserva su alerta activa: priorizar no la cierra y una baja parcial tampoco. Solo
++   se cierra cuando el lote se queda sin existencias o sale del plazo de aviso.
++
++**Permisos.** `SUPERVISOR` y `ADMINISTRADOR`. Con otro rol, las dos acciones no tocan nada y avisan de la
++falta de permisos.
++
++**Capas.** `VencimientoController` → `VencimientoService` → repositorios. El servicio mantiene
++`@Transactional(readOnly = true)` en la clase y declara `@Transactional` propio en `priorizar` y
++`registrarBaja` (y en sus sobrecargas con `hoy`). Las alertas no se guardan en cascada: la alerta nueva se
++guarda con `AlertaRepository.guardar`; cerrar una existente no necesita guardado explícito. Si una regla
++falla, la transacción se revierte y no se guarda nada.
++
++**Contratos que usan otros cambios (no renombrar).** `Lote.priorizarParaVenta()` y
++`Lote.evaluarAlertaVencimiento()` (con y sin `hoy`); `VencimientoService(LoteRepository,
++MovimientoRepository, AlertaRepository, UsuarioRepository)`, `priorizar(...)` y `registrarBaja(...)`;
++`FilaVencimiento` con `priorizado` como último componente (se conserva el constructor de 5 argumentos).
++
++**Pruebas.** `LoteTest` (priorizar para venta y evaluación de alertas), `VencimientoServiceTest`
++(priorizar, bajas y transaccionalidad), `FilaVencimientoTest` y `VencimientoControllerTest` (permisos y
++mensajes). Las pruebas con fechas usan repositorios en memoria y una fecha fija; las del controlador usan
++los datos de V2 sin afirmar ids en posiciones fijas ni el estado «vencido» absoluto, porque esas fechas son
++relativas a `CURRENT_DATE` de la base de datos y no a la zona de Bogotá.
++
++**Para validar a mano (V2).** Con el supervisor: priorizar el lote 1 (leche) deja su alerta abierta y le
++pone la etiqueta «Priorizado»; dar de baja 3 unidades del lote 1 baja su cantidad de 8 a 5 y agrega una
++`BAJA_VENCIMIENTO` al historial; dar de baja más unidades de las que tiene se rechaza. Con el auxiliar, la
++pantalla solo muestra el aviso de permisos.
+diff --git a/src/main/java/ares/negocio/dominio/Lote.java b/src/main/java/ares/negocio/dominio/Lote.java
+index e35e8e5..a0221be 100644
+--- a/src/main/java/ares/negocio/dominio/Lote.java
++++ b/src/main/java/ares/negocio/dominio/Lote.java
+@@ -18,6 +18,7 @@ import java.time.temporal.ChronoUnit;
+ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.List;
++import java.util.Optional;
+ 
+ /**
+  * Existencias de un producto que entraron juntas y comparten fecha de vencimiento.
+@@ -89,6 +90,55 @@ public class Lote {
+         this.priorizado = true;
+     }
+ 
++    /**
++     * Regla de CU-01-HU-02: solo se prioriza para vender un lote que todavía se puede vender, es
++     * decir, con existencias y sin vencer. Un lote vencido no se prioriza: se da de baja.
++     * Es idempotente: priorizar un lote ya priorizado no cambia nada.
++     */
++    public void priorizarParaVenta() {
++        priorizarParaVenta(FechaHoraBogota.hoy());
++    }
++
++    /** Versión con fecha explícita para poder probar la regla sin depender del reloj. */
++    public void priorizarParaVenta(LocalDate hoy) {
++        if (cantidadDisponible <= 0) {
++            throw new ReglaNegocioException("El lote no tiene existencias para priorizar.");
++        }
++        if (estaVencido(hoy)) {
++            throw new ReglaNegocioException("El lote ya venció: no se puede vender. Regístralo como baja.");
++        }
++        priorizar();
++    }
++
++    /**
++     * Regla de CU-01-HU-02: deja las alertas de vencimiento del lote acordes con su situación.
++     * Un lote que no se atiende conserva su alerta abierta; una alerta solo se cierra cuando el lote
++     * sale del plazo de aviso (o se queda sin existencias) o cuando cambia de tipo.
++     * Devuelve la alerta NUEVA si se creó (quien llama debe guardarla) o vacío si no hubo que crear una.
++     */
++    public Optional<Alerta> evaluarAlertaVencimiento() {
++        return evaluarAlertaVencimiento(FechaHoraBogota.hoy());
++    }
++
++    /** Versión con fecha explícita para poder probar la regla sin depender del reloj. */
++    public Optional<Alerta> evaluarAlertaVencimiento(LocalDate hoy) {
++        List<Alerta> abiertas = alertas.stream()
++                .filter(Alerta::estaAbierta)
++                .filter(alerta -> alerta.getTipo() != TipoAlerta.STOCK_MINIMO)
++                .toList();
++        if (!estaEnPlazoDeAviso(hoy)) {
++            abiertas.forEach(Alerta::cerrar);
++            return Optional.empty();
++        }
++        TipoAlerta tipo = estaVencido(hoy) ? TipoAlerta.VENCIDO : TipoAlerta.PROXIMO_A_VENCER;
++        if (abiertas.stream().anyMatch(alerta -> alerta.getTipo() == tipo)) {
++            abiertas.stream().filter(alerta -> alerta.getTipo() != tipo).forEach(Alerta::cerrar);
++            return Optional.empty();
++        }
++        abiertas.forEach(Alerta::cerrar);
++        return Optional.of(Alerta.deVencimiento(tipo, this));
++    }
++
+     public boolean estaVencido() {
+         return estaVencido(FechaHoraBogota.hoy());
+     }
+diff --git a/src/main/java/ares/negocio/servicio/VencimientoService.java b/src/main/java/ares/negocio/servicio/VencimientoService.java
+index 8385d95..30b500a 100644
+--- a/src/main/java/ares/negocio/servicio/VencimientoService.java
++++ b/src/main/java/ares/negocio/servicio/VencimientoService.java
+@@ -1,7 +1,14 @@
+ package ares.negocio.servicio;
+ 
++import ares.datos.AlertaRepository;
+ import ares.datos.LoteRepository;
++import ares.datos.MovimientoRepository;
++import ares.datos.UsuarioRepository;
+ import ares.negocio.dominio.Lote;
++import ares.negocio.dominio.MovimientoInventario;
++import ares.negocio.dominio.ReglaNegocioException;
++import ares.negocio.dominio.TipoMovimiento;
++import ares.negocio.dominio.Usuario;
+ import ares.utilidades.FechaHoraBogota;
+ import org.springframework.stereotype.Service;
+ import org.springframework.transaction.annotation.Transactional;
+@@ -11,18 +18,28 @@ import java.util.Comparator;
+ import java.util.List;
+ 
+ /**
+- * CU-01: lotes próximos a vencer. En esta historia (HU-01) solo se consulta: ningún método
+- * escribe en el inventario ni en el historial. La regla del plazo de aviso vive en
+- * {@link Lote#estaEnPlazoDeAviso(LocalDate)}; el servicio solo coordina.
++ * CU-01: lotes próximos a vencer. HU-01 consulta; HU-02 prioriza lotes y registra bajas por
++ * vencimiento. Las reglas viven en {@link Lote} (plazo de aviso, priorizar, descontar y alertas);
++ * el servicio solo coordina y guarda. La clase es de solo lectura; los métodos que escriben
++ * declaran su propio {@code @Transactional} para anular ese modo.
+  */
+ @Service
+ @Transactional(readOnly = true)
+ public class VencimientoService {
+ 
+     private final LoteRepository loteRepository;
++    private final MovimientoRepository movimientoRepository;
++    private final AlertaRepository alertaRepository;
++    private final UsuarioRepository usuarioRepository;
+ 
+-    public VencimientoService(LoteRepository loteRepository) {
++    public VencimientoService(LoteRepository loteRepository,
++                              MovimientoRepository movimientoRepository,
++                              AlertaRepository alertaRepository,
++                              UsuarioRepository usuarioRepository) {
+         this.loteRepository = loteRepository;
++        this.movimientoRepository = movimientoRepository;
++        this.alertaRepository = alertaRepository;
++        this.usuarioRepository = usuarioRepository;
+     }
+ 
+     /** Lotes dentro del plazo de aviso, del vencimiento más cercano al más lejano. */
+@@ -37,4 +54,60 @@ public class VencimientoService {
+                 .sorted(Comparator.comparing(Lote::getFechaVencimiento))
+                 .toList();
+     }
++
++    /**
++     * Marca el lote como priorizado para venderlo primero. Priorizar no atiende el lote: su alerta
++     * de vencimiento sigue abierta.
++     */
++    @Transactional
++    public void priorizar(Long loteId) {
++        priorizar(loteId, FechaHoraBogota.hoy());
++    }
++
++    /** Versión con fecha explícita para poder probar sin depender del reloj. */
++    @Transactional
++    public void priorizar(Long loteId, LocalDate hoy) {
++        Lote lote = buscarLote(loteId);
++        lote.priorizarParaVenta(hoy);
++        lote.evaluarAlertaVencimiento(hoy).ifPresent(alertaRepository::guardar);
++        loteRepository.guardar(lote);
++    }
++
++    /**
++     * Registra la baja por vencimiento de una cantidad del lote: descuenta del stock y deja el
++     * movimiento en el historial. El motivo es opcional. Si algo falla, no se guarda nada.
++     */
++    @Transactional
++    public void registrarBaja(Long loteId, int cantidad, String motivo, Long usuarioId) {
++        registrarBaja(loteId, cantidad, motivo, usuarioId, FechaHoraBogota.hoy());
++    }
++
++    /** Versión con fecha explícita para poder probar sin depender del reloj. */
++    @Transactional
++    public void registrarBaja(Long loteId, int cantidad, String motivo, Long usuarioId, LocalDate hoy) {
++        Lote lote = buscarLote(loteId);
++        Usuario usuario = buscarUsuario(usuarioId);
++        lote.descontarExistencias(cantidad);
++        MovimientoInventario movimiento = new MovimientoInventario(
++                TipoMovimiento.BAJA_VENCIMIENTO, cantidad, lote, usuario, motivo);
++        loteRepository.guardar(lote);
++        movimientoRepository.guardar(movimiento);
++        lote.evaluarAlertaVencimiento(hoy).ifPresent(alertaRepository::guardar);
++    }
++
++    private Lote buscarLote(Long loteId) {
++        if (loteId == null) {
++            throw new ReglaNegocioException("El lote seleccionado no existe.");
++        }
++        return loteRepository.buscarPorId(loteId)
++                .orElseThrow(() -> new ReglaNegocioException("El lote seleccionado no existe."));
++    }
++
++    private Usuario buscarUsuario(Long usuarioId) {
++        if (usuarioId == null) {
++            throw new ReglaNegocioException("El usuario no existe.");
++        }
++        return usuarioRepository.buscarPorId(usuarioId)
++                .orElseThrow(() -> new ReglaNegocioException("El usuario no existe."));
++    }
+ }
+diff --git a/src/main/java/ares/presentacion/FilaVencimiento.java b/src/main/java/ares/presentacion/FilaVencimiento.java
+index 9228a4e..b1ba0de 100644
+--- a/src/main/java/ares/presentacion/FilaVencimiento.java
++++ b/src/main/java/ares/presentacion/FilaVencimiento.java
+@@ -9,7 +9,17 @@ public record FilaVencimiento(Long loteId,
+                               String producto,
+                               LocalDate fechaVencimiento,
+                               int diasRestantes,
+-                              int cantidad) {
++                              int cantidad,
++                              boolean priorizado) {
++
++    /** Fila de un lote que no está priorizado (el constructor que existía antes de CU-01-HU-02). */
++    public FilaVencimiento(Long loteId,
++                           String producto,
++                           LocalDate fechaVencimiento,
++                           int diasRestantes,
++                           int cantidad) {
++        this(loteId, producto, fechaVencimiento, diasRestantes, cantidad, false);
++    }
+ 
+     public static FilaVencimiento de(Lote lote, LocalDate hoy) {
+         return new FilaVencimiento(
+@@ -17,7 +27,8 @@ public record FilaVencimiento(Long loteId,
+                 lote.getProducto().getNombre(),
+                 lote.getFechaVencimiento(),
+                 lote.getDiasRestantes(hoy),
+-                lote.getCantidadDisponible());
++                lote.getCantidadDisponible(),
++                lote.isPriorizado());
+     }
+ 
+     public boolean vencido() {
+diff --git a/src/main/java/ares/presentacion/VencimientoController.java b/src/main/java/ares/presentacion/VencimientoController.java
+index 9419fc5..fb6ff65 100644
+--- a/src/main/java/ares/presentacion/VencimientoController.java
++++ b/src/main/java/ares/presentacion/VencimientoController.java
+@@ -1,5 +1,6 @@
+ package ares.presentacion;
+ 
++import ares.negocio.dominio.ReglaNegocioException;
+ import ares.negocio.dominio.RolUsuario;
+ import ares.negocio.servicio.VencimientoService;
+ import ares.utilidades.FechaHoraBogota;
+@@ -7,21 +8,30 @@ import jakarta.servlet.http.HttpSession;
+ import org.springframework.stereotype.Controller;
+ import org.springframework.ui.Model;
+ import org.springframework.web.bind.annotation.GetMapping;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.PostMapping;
+ import org.springframework.web.bind.annotation.RequestMapping;
++import org.springframework.web.bind.annotation.RequestParam;
++import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+ 
+ import java.time.LocalDate;
+ import java.util.List;
+ 
+ /**
+- * Pantalla de lotes próximos a vencer (CU-01-HU-01).
++ * Pantalla de lotes próximos a vencer (CU-01-HU-01) con las acciones de priorizar un lote y
++ * registrar una baja (CU-01-HU-02).
+  *
+- * Regla de capas: el Controller solo llama al Service. La regla del plazo de aviso vive en
+- * Lote. Permisos: SUPERVISOR y ADMINISTRADOR; el AUXILIAR ve un aviso, no un error.
++ * Regla de capas: el Controller solo llama al Service. Las reglas viven en Lote.
++ * Permisos: SUPERVISOR y ADMINISTRADOR; el AUXILIAR ve un aviso, no un error.
+  */
+ @Controller
+ @RequestMapping("/vencimientos")
+ public class VencimientoController {
+ 
++    private static final String REDIRECCION = "redirect:/vencimientos";
++    private static final String SIN_PERMISOS = "No tienes permisos para priorizar lotes ni registrar bajas. "
++            + "Solo el supervisor y el administrador pueden hacerlo.";
++
+     private final VencimientoService vencimientoService;
+     private final SesionUsuario sesionUsuario;
+ 
+@@ -45,6 +55,44 @@ public class VencimientoController {
+         return "vencimientos/lista";
+     }
+ 
++    @PostMapping("/{loteId}/priorizar")
++    public String priorizar(@PathVariable Long loteId, HttpSession sesion, RedirectAttributes redirectAttributes) {
++        if (!puedeConsultar(sesion)) {
++            redirectAttributes.addFlashAttribute("error", SIN_PERMISOS);
++            return REDIRECCION;
++        }
++        try {
++            vencimientoService.priorizar(loteId);
++            redirectAttributes.addFlashAttribute("mensajeExito", "Lote priorizado.");
++        } catch (ReglaNegocioException e) {
++            redirectAttributes.addFlashAttribute("error", e.getMessage());
++        }
++        return REDIRECCION;
++    }
++
++    @PostMapping("/{loteId}/baja")
++    public String baja(@PathVariable Long loteId,
++                       @RequestParam(required = false) Integer cantidad,
++                       @RequestParam(required = false) String motivo,
++                       HttpSession sesion,
++                       RedirectAttributes redirectAttributes) {
++        if (!puedeConsultar(sesion)) {
++            redirectAttributes.addFlashAttribute("error", SIN_PERMISOS);
++            return REDIRECCION;
++        }
++        if (cantidad == null) {
++            redirectAttributes.addFlashAttribute("error", "Indica la cantidad de la baja.");
++            return REDIRECCION;
++        }
++        try {
++            vencimientoService.registrarBaja(loteId, cantidad, motivo, sesionUsuario.usuarioActualId(sesion));
++            redirectAttributes.addFlashAttribute("mensajeExito", "Baja registrada.");
++        } catch (ReglaNegocioException e) {
++            redirectAttributes.addFlashAttribute("error", e.getMessage());
++        }
++        return REDIRECCION;
++    }
++
+     private boolean puedeConsultar(HttpSession sesion) {
+         RolUsuario rol = sesionUsuario.usuarioActual(sesion).getRol();
+         return rol == RolUsuario.ADMINISTRADOR || rol == RolUsuario.SUPERVISOR;
+diff --git a/src/main/resources/static/css/ares.css b/src/main/resources/static/css/ares.css
+index 8968fb5..3690bbd 100644
+--- a/src/main/resources/static/css/ares.css
++++ b/src/main/resources/static/css/ares.css
+@@ -253,3 +253,11 @@ body {
+ }
+ .cu02-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+ @media (max-width: 760px) { .cu02-busqueda { grid-template-columns: 1fr; } }
++
++/* CU-01-HU-02: acciones por fila de la pantalla de próximos a vencer */
++.baja-vencimiento { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
++.baja-vencimiento input { padding: 6px 8px; border: 1px solid var(--borde); border-radius: 6px; font: inherit; font-size: 0.9rem; }
++.baja-vencimiento input[type="number"] { width: 6rem; }
++.baja-vencimiento input[type="text"] { width: 11rem; }
++.baja-vencimiento .boton-secundario { padding: 6px 10px; font-size: 0.9rem; }
++.col-acciones form:first-child { margin: 0; }
+diff --git a/src/main/resources/templates/vencimientos/lista.html b/src/main/resources/templates/vencimientos/lista.html
+index f116d39..b4577a0 100644
+--- a/src/main/resources/templates/vencimientos/lista.html
++++ b/src/main/resources/templates/vencimientos/lista.html
+@@ -6,6 +6,8 @@
+ 
+ <main class="contenido">
+     <h1>Lotes próximos a vencer</h1>
++    <p class="mensaje-exito" role="status" th:if="${mensajeExito}" th:text="${mensajeExito}"></p>
++    <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
+ 
+     <p class="cu02-sin-permiso" role="status" th:unless="${puedeConsultar}">
+         Solo el supervisor y el administrador pueden consultar los lotes próximos a vencer.
+@@ -15,6 +17,8 @@
+         <p class="nota">
+             Lotes con existencias que están dentro del plazo de aviso de su producto, del vencimiento
+             más cercano al más lejano. Los lotes ya vencidos aparecen primero. Consultar no cambia el inventario.
++            Priorizar un lote lo marca para venderlo primero y no cierra su alerta; una baja descuenta las
++            unidades del stock y queda en el historial.
+         </p>
+ 
+         <p th:if="${#lists.isEmpty(filas)}">No hay lotes próximos a vencer.</p>
+@@ -27,11 +31,15 @@
+                 <th>Vence</th>
+                 <th class="num">Días restantes</th>
+                 <th class="num">Cantidad</th>
++                <th>Acciones</th>
+             </tr>
+             </thead>
+             <tbody>
+             <tr th:each="f : ${filas}" th:classappend="${f.vencido()} ? 'fila-peligro' : 'fila-aviso'">
+-                <td th:text="${f.producto}">Leche entera 1 L</td>
++                <td>
++                    <span th:text="${f.producto}">Leche entera 1 L</span>
++                    <span class="etiqueta ok" th:if="${f.priorizado}">Priorizado</span>
++                </td>
+                 <td th:text="'#' + ${f.loteId}">#1</td>
+                 <td th:text="${#temporals.format(f.fechaVencimiento, 'dd/MM/yyyy')}">01/01/2026</td>
+                 <td class="num">
+@@ -39,6 +47,21 @@
+                           th:text="${f.etiquetaDias()}">3 días</span>
+                 </td>
+                 <td class="num" th:text="${f.cantidad}">8</td>
++                <td class="col-acciones">
++                    <form method="post" th:if="${!f.priorizado}"
++                          th:action="@{/vencimientos/{id}/priorizar(id=${f.loteId})}">
++                        <button type="submit" class="boton-secundario">Priorizar</button>
++                    </form>
++                    <form class="baja-vencimiento" method="post"
++                          th:action="@{/vencimientos/{id}/baja(id=${f.loteId})}">
++                        <input type="number" name="cantidad" min="1" step="1" required autocomplete="off"
++                               placeholder="Cantidad" th:attr="aria-label='Cantidad de la baja del lote ' + ${f.loteId}">
++                        <input type="text" name="motivo" maxlength="255" autocomplete="off"
++                               placeholder="Motivo (opcional)"
++                               th:attr="aria-label='Motivo de la baja del lote ' + ${f.loteId}">
++                        <button type="submit" class="boton-secundario">Dar de baja</button>
++                    </form>
++                </td>
+             </tr>
+             </tbody>
+         </table>
+diff --git a/src/test/java/ares/negocio/dominio/LoteTest.java b/src/test/java/ares/negocio/dominio/LoteTest.java
+index a3018f6..746c625 100644
+--- a/src/test/java/ares/negocio/dominio/LoteTest.java
++++ b/src/test/java/ares/negocio/dominio/LoteTest.java
+@@ -4,10 +4,12 @@ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ 
+ import java.time.LocalDate;
++import java.util.Optional;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertSame;
+ import static org.junit.jupiter.api.Assertions.assertThrows;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ 
+@@ -194,4 +196,176 @@ class LoteTest {
+ 
+         assertTrue(lote.estaEnPlazoDeAviso());
+     }
++
++    // ---------- CU-01-HU-02: priorizar para la venta (producto con 5 días de aviso)
++
++    @Test
++    void priorizarParaVenta_loteVencido_rechazaYNoPriorizaElLote() {
++        Lote lote = new Lote(leche, 5, HOY.minusDays(1));
++
++        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
++                () -> lote.priorizarParaVenta(HOY));
++
++        assertEquals("El lote ya venció: no se puede vender. Regístralo como baja.", error.getMessage());
++        assertFalse(lote.isPriorizado());
++    }
++
++    @Test
++    void priorizarParaVenta_sinExistencias_rechazaYNoPriorizaElLote() {
++        Lote lote = new Lote(leche, 5, HOY.plusDays(3));
++        lote.descontarExistencias(5);
++
++        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
++                () -> lote.priorizarParaVenta(HOY));
++
++        assertEquals("El lote no tiene existencias para priorizar.", error.getMessage());
++        assertFalse(lote.isPriorizado());
++    }
++
++    @Test
++    void priorizarParaVenta_loteEnPlazoConExistencias_loPriorizaSinTocarLaCantidad() {
++        Lote lote = new Lote(leche, 5, HOY.plusDays(3));
++
++        lote.priorizarParaVenta(HOY);
++
++        assertTrue(lote.isPriorizado());
++        assertEquals(5, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void priorizarParaVenta_venceHoy_todaviaSePuedePriorizar() {
++        Lote lote = new Lote(leche, 5, HOY);
++
++        lote.priorizarParaVenta(HOY);
++
++        assertTrue(lote.isPriorizado());
++    }
++
++    @Test
++    void priorizarParaVenta_dosVeces_esIdempotente() {
++        Lote lote = new Lote(leche, 5, HOY.plusDays(3));
++
++        lote.priorizarParaVenta(HOY);
++        lote.priorizarParaVenta(HOY);
++
++        assertTrue(lote.isPriorizado());
++    }
++
++    @Test
++    void priorizarParaVenta_sinParametro_usaLaFechaDeHoyDeBogota() {
++        Lote lote = new Lote(leche, 5, ares.utilidades.FechaHoraBogota.hoy().plusDays(3));
++
++        lote.priorizarParaVenta();
++
++        assertTrue(lote.isPriorizado());
++    }
++
++    // ---------- CU-01-HU-02: alertas de vencimiento (producto con 5 días de aviso)
++
++    @Test
++    void evaluarAlertaVencimiento_enPlazoSinAlertaPrevia_creaProximoAVencer() {
++        Lote lote = new Lote(leche, 10, HOY.plusDays(3));
++
++        Optional<Alerta> nueva = lote.evaluarAlertaVencimiento(HOY);
++
++        assertTrue(nueva.isPresent());
++        assertEquals(TipoAlerta.PROXIMO_A_VENCER, nueva.get().getTipo());
++        assertTrue(nueva.get().estaAbierta());
++        assertSame(lote, nueva.get().getLote());
++        assertEquals(1, lote.getAlertas().size());
++    }
++
++    @Test
++    void evaluarAlertaVencimiento_yaTieneLaDelTipoCorrecto_devuelveVacioYNoDuplica() {
++        Lote lote = new Lote(leche, 10, HOY.plusDays(3));
++        Alerta existente = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, lote);
++
++        Optional<Alerta> nueva = lote.evaluarAlertaVencimiento(HOY);
++
++        assertTrue(nueva.isEmpty());
++        assertTrue(existente.estaAbierta());
++        assertEquals(1, lote.getAlertas().size());
++    }
++
++    @Test
++    void evaluarAlertaVencimiento_pasaDeProximoAVencido_cierraLaVieja_yCreaVencido() {
++        Lote lote = new Lote(leche, 10, HOY.plusDays(1));
++        Alerta proximo = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, lote);
++
++        Optional<Alerta> nueva = lote.evaluarAlertaVencimiento(HOY.plusDays(2));
++
++        assertEquals(EstadoAlerta.CERRADA, proximo.getEstado());
++        assertTrue(nueva.isPresent());
++        assertEquals(TipoAlerta.VENCIDO, nueva.get().getTipo());
++        assertTrue(nueva.get().estaAbierta());
++    }
++
++    @Test
++    void evaluarAlertaVencimiento_yaVencidoConAlertaVencido_devuelveVacio() {
++        Lote lote = new Lote(leche, 10, HOY.minusDays(1));
++        Alerta vencido = Alerta.deVencimiento(TipoAlerta.VENCIDO, lote);
++
++        Optional<Alerta> nueva = lote.evaluarAlertaVencimiento(HOY);
++
++        assertTrue(nueva.isEmpty());
++        assertTrue(vencido.estaAbierta());
++    }
++
++    @Test
++    void evaluarAlertaVencimiento_conAlertaDeOtroTipoYYaCorrecta_cierraSoloLaDeOtroTipo() {
++        Lote lote = new Lote(leche, 10, HOY.minusDays(1));
++        Alerta proximo = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, lote);
++        Alerta vencido = Alerta.deVencimiento(TipoAlerta.VENCIDO, lote);
++
++        Optional<Alerta> nueva = lote.evaluarAlertaVencimiento(HOY);
++
++        assertTrue(nueva.isEmpty());
++        assertEquals(EstadoAlerta.CERRADA, proximo.getEstado());
++        assertTrue(vencido.estaAbierta());
++    }
++
++    @Test
++    void evaluarAlertaVencimiento_saleDelPlazoDeAviso_cierraLaAlertaYNoCreaOtra() {
++        Lote lote = new Lote(leche, 10, HOY.plusDays(3));
++        Alerta proximo = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, lote);
++
++        Optional<Alerta> nueva = lote.evaluarAlertaVencimiento(HOY.minusDays(10));
++
++        assertTrue(nueva.isEmpty());
++        assertEquals(EstadoAlerta.CERRADA, proximo.getEstado());
++        assertEquals(1, lote.getAlertas().size());
++    }
++
++    @Test
++    void evaluarAlertaVencimiento_quedaEnCero_noQuedaNingunaAlertaAbierta() {
++        Lote lote = new Lote(leche, 10, HOY.plusDays(2));
++        Alerta proximo = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, lote);
++        lote.descontarExistencias(10);
++
++        Optional<Alerta> nueva = lote.evaluarAlertaVencimiento(HOY);
++
++        assertTrue(nueva.isEmpty());
++        assertEquals(EstadoAlerta.CERRADA, proximo.getEstado());
++        assertTrue(lote.getAlertas().stream().noneMatch(Alerta::estaAbierta));
++    }
++
++    @Test
++    void evaluarAlertaVencimiento_sinFechaDeVencimiento_devuelveVacioYNoCreaAlertas() {
++        Lote lote = new Lote(leche, 10, null);
++
++        Optional<Alerta> nueva = lote.evaluarAlertaVencimiento(HOY);
++
++        assertTrue(nueva.isEmpty());
++        assertTrue(lote.getAlertas().isEmpty());
++    }
++
++    @Test
++    void evaluarAlertaVencimiento_sinParametro_usaLaFechaDeHoyDeBogota() {
++        Lote lote = new Lote(leche, 10, ares.utilidades.FechaHoraBogota.hoy().plusDays(2));
++
++        Optional<Alerta> nueva = lote.evaluarAlertaVencimiento();
++
++        assertTrue(nueva.isPresent());
++        assertEquals(TipoAlerta.PROXIMO_A_VENCER, nueva.get().getTipo());
++    }
+ }
+diff --git a/src/test/java/ares/negocio/servicio/VencimientoServiceTest.java b/src/test/java/ares/negocio/servicio/VencimientoServiceTest.java
+index f963ac0..182acc7 100644
+--- a/src/test/java/ares/negocio/servicio/VencimientoServiceTest.java
++++ b/src/test/java/ares/negocio/servicio/VencimientoServiceTest.java
+@@ -1,27 +1,51 @@
+ package ares.negocio.servicio;
+ 
++import ares.datos.memoria.AlertaRepositoryEnMemoria;
+ import ares.datos.memoria.LoteRepositoryEnMemoria;
++import ares.datos.memoria.MovimientoRepositoryEnMemoria;
++import ares.datos.memoria.UsuarioRepositoryEnMemoria;
++import ares.negocio.dominio.Alerta;
++import ares.negocio.dominio.EstadoAlerta;
+ import ares.negocio.dominio.Lote;
++import ares.negocio.dominio.MovimientoInventario;
+ import ares.negocio.dominio.Producto;
++import ares.negocio.dominio.ReglaNegocioException;
++import ares.negocio.dominio.RolUsuario;
++import ares.negocio.dominio.TipoAlerta;
++import ares.negocio.dominio.TipoMovimiento;
++import ares.negocio.dominio.Usuario;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ import org.springframework.transaction.annotation.Transactional;
+ 
++import java.lang.reflect.Method;
+ import java.time.LocalDate;
+ import java.util.List;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.junit.jupiter.api.Assertions.assertNotNull;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertSame;
++import static org.junit.jupiter.api.Assertions.assertThrows;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ 
+-/** CU-01-HU-01: qué lotes lista el servicio y en qué orden. No usa Spring ni base de datos. */
++/**
++ * CU-01-HU-01: qué lotes lista el servicio y en qué orden.
++ * CU-01-HU-02: priorizar lotes y registrar bajas por vencimiento.
++ * No usa Spring ni base de datos: repositorios en memoria y una fecha fija.
++ */
+ class VencimientoServiceTest {
+ 
+     private static final LocalDate HOY = LocalDate.of(2026, 11, 4);
+ 
+     private LoteRepositoryEnMemoria loteRepository;
++    private MovimientoRepositoryEnMemoria movimientoRepository;
++    private AlertaRepositoryEnMemoria alertaRepository;
++    private UsuarioRepositoryEnMemoria usuarioRepository;
+     private VencimientoService servicio;
++    private Long supervisorId;
++    private Usuario supervisor;
+ 
+     private Lote lecheEnPlazo;      // vence en 3 días, aviso de 5
+     private Lote lecheLejana;       // vence en 12 días: fuera del plazo
+@@ -35,7 +59,13 @@ class VencimientoServiceTest {
+     @BeforeEach
+     void preparar() {
+         loteRepository = new LoteRepositoryEnMemoria();
+-        servicio = new VencimientoService(loteRepository);
++        movimientoRepository = new MovimientoRepositoryEnMemoria();
++        alertaRepository = new AlertaRepositoryEnMemoria();
++        usuarioRepository = new UsuarioRepositoryEnMemoria();
++        servicio = new VencimientoService(loteRepository, movimientoRepository, alertaRepository,
++                usuarioRepository);
++        supervisor = new Usuario("Nora", "nora", RolUsuario.SUPERVISOR, "hash");
++        supervisorId = usuarioRepository.agregar(supervisor);
+ 
+         Producto leche = new Producto("Leche entera 1 L", true, 12, 5);
+         Producto pan = new Producto("Pan tajado 500 g", true, 5, 2);
+@@ -108,10 +138,208 @@ class VencimientoServiceTest {
+     }
+ 
+     @Test
+-    void elServicioEsSoloDeLectura() {
++    void laClaseEsDeSoloLecturaPorDefecto() {
+         Transactional transaccional = VencimientoService.class.getAnnotation(Transactional.class);
+ 
+         assertNotNull(transaccional);
+         assertTrue(transaccional.readOnly());
+     }
++
++    @Test
++    void losMetodosQueEscribenTienenSuPropioTransactionalSinSoloLectura() throws NoSuchMethodException {
++        List<Method> escritura = List.of(
++                VencimientoService.class.getMethod("priorizar", Long.class),
++                VencimientoService.class.getMethod("priorizar", Long.class, LocalDate.class),
++                VencimientoService.class.getMethod("registrarBaja", Long.class, int.class, String.class,
++                        Long.class),
++                VencimientoService.class.getMethod("registrarBaja", Long.class, int.class, String.class,
++                        Long.class, LocalDate.class));
++
++        for (Method metodo : escritura) {
++            Transactional transaccional = metodo.getAnnotation(Transactional.class);
++            assertNotNull(transaccional, metodo + " debe declarar @Transactional");
++            assertFalse(transaccional.readOnly(), metodo + " no puede ser de solo lectura");
++        }
++    }
++
++    // ---------- CU-01-HU-02: priorizar
++
++    /** El repositorio en memoria busca por posición (1 = el primero que se guardó). */
++    private Long idDe(Lote lote) {
++        return (long) loteRepository.todos().indexOf(lote) + 1;
++    }
++
++    private Alerta alertaAbiertaDe(Lote lote, TipoAlerta tipo) {
++        Alerta alerta = Alerta.deVencimiento(tipo, lote);
++        alertaRepository.guardar(alerta);
++        return alerta;
++    }
++
++    @Test
++    void priorizar_marcaElLoteYConservaSuAlertaAbierta() {
++        Alerta alerta = alertaAbiertaDe(lecheEnPlazo, TipoAlerta.PROXIMO_A_VENCER);
++
++        servicio.priorizar(idDe(lecheEnPlazo), HOY);
++
++        assertTrue(lecheEnPlazo.isPriorizado());
++        assertTrue(alerta.estaAbierta());
++        assertEquals(1, alertaRepository.todas().size());
++        assertEquals(8, lecheEnPlazo.getCantidadDisponible());
++    }
++
++    @Test
++    void priorizar_loteEnPlazoSinAlerta_creaYGuardaLaAlertaDeVencimiento() {
++        servicio.priorizar(idDe(lecheEnPlazo), HOY);
++
++        assertTrue(lecheEnPlazo.isPriorizado());
++        assertEquals(1, alertaRepository.todas().size());
++        Alerta creada = alertaRepository.todas().get(0);
++        assertEquals(TipoAlerta.PROXIMO_A_VENCER, creada.getTipo());
++        assertTrue(creada.estaAbierta());
++        assertSame(lecheEnPlazo, creada.getLote());
++    }
++
++    @Test
++    void priorizar_loteYaPriorizado_esIdempotente() {
++        servicio.priorizar(idDe(yogurPriorizado), HOY);
++        servicio.priorizar(idDe(yogurPriorizado), HOY);
++
++        assertTrue(yogurPriorizado.isPriorizado());
++        assertEquals(1, alertaRepository.todas().size());
++    }
++
++    @Test
++    void priorizar_loteVencido_rechazaYNoCambiaNada() {
++        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
++                () -> servicio.priorizar(idDe(panVencido), HOY));
++
++        assertEquals("El lote ya venció: no se puede vender. Regístralo como baja.", error.getMessage());
++        assertFalse(panVencido.isPriorizado());
++        assertTrue(alertaRepository.todas().isEmpty());
++    }
++
++    @Test
++    void priorizar_loteSinExistencias_rechaza() {
++        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
++                () -> servicio.priorizar(idDe(yogurSinExistencias), HOY));
++
++        assertEquals("El lote no tiene existencias para priorizar.", error.getMessage());
++        assertFalse(yogurSinExistencias.isPriorizado());
++    }
++
++    @Test
++    void priorizar_loteInexistente_rechaza() {
++        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
++                () -> servicio.priorizar(999L, HOY));
++
++        assertEquals("El lote seleccionado no existe.", error.getMessage());
++    }
++
++    @Test
++    void priorizar_sinIdDeLote_rechaza() {
++        assertThrows(ReglaNegocioException.class, () -> servicio.priorizar(null, HOY));
++    }
++
++    @Test
++    void priorizar_sinParametroDeFecha_rechazaUnLoteInexistente() {
++        assertThrows(ReglaNegocioException.class, () -> servicio.priorizar(999L));
++    }
++
++    // ---------- CU-01-HU-02: bajas
++
++    @Test
++    void registrarBaja_descuentaElStockYDejaUnMovimientoBajaVencimiento() {
++        Alerta alerta = alertaAbiertaDe(lecheEnPlazo, TipoAlerta.PROXIMO_A_VENCER);
++
++        servicio.registrarBaja(idDe(lecheEnPlazo), 3, "Empaque abierto", supervisorId, HOY);
++
++        assertEquals(5, lecheEnPlazo.getCantidadDisponible());
++        assertEquals(1, movimientoRepository.todos().size());
++        MovimientoInventario movimiento = movimientoRepository.todos().get(0);
++        assertEquals(TipoMovimiento.BAJA_VENCIMIENTO, movimiento.getTipo());
++        assertEquals(3, movimiento.getCantidad());
++        assertSame(lecheEnPlazo, movimiento.getLote());
++        assertSame(supervisor, movimiento.getUsuario());
++        assertEquals("Empaque abierto", movimiento.getMotivo());
++        assertTrue(alerta.estaAbierta(), "Una baja parcial no atiende todo el lote: la alerta sigue abierta.");
++    }
++
++    @Test
++    void registrarBaja_sinMotivo_guardaElMovimientoSinMotivo() {
++        servicio.registrarBaja(idDe(lecheEnPlazo), 1, null, supervisorId, HOY);
++
++        assertEquals(1, movimientoRepository.todos().size());
++        assertNull(movimientoRepository.todos().get(0).getMotivo());
++    }
++
++    @Test
++    void registrarBaja_mayorQueLaExistencia_rechazaSinCambios() {
++        Alerta alerta = alertaAbiertaDe(lecheEnPlazo, TipoAlerta.PROXIMO_A_VENCER);
++
++        assertThrows(ReglaNegocioException.class,
++                () -> servicio.registrarBaja(idDe(lecheEnPlazo), 9, "Demasiado", supervisorId, HOY));
++
++        assertEquals(8, lecheEnPlazo.getCantidadDisponible());
++        assertTrue(movimientoRepository.todos().isEmpty());
++        assertTrue(alerta.estaAbierta());
++        assertEquals(1, alertaRepository.todas().size());
++    }
++
++    @Test
++    void registrarBaja_cantidadCeroONegativa_rechazaSinCambios() {
++        assertThrows(ReglaNegocioException.class,
++                () -> servicio.registrarBaja(idDe(lecheEnPlazo), 0, null, supervisorId, HOY));
++        assertThrows(ReglaNegocioException.class,
++                () -> servicio.registrarBaja(idDe(lecheEnPlazo), -2, null, supervisorId, HOY));
++
++        assertEquals(8, lecheEnPlazo.getCantidadDisponible());
++        assertTrue(movimientoRepository.todos().isEmpty());
++    }
++
++    @Test
++    void registrarBaja_total_cierraLaAlertaYElLoteSaleDeProximosAVencer() {
++        Alerta alerta = alertaAbiertaDe(lecheEnPlazo, TipoAlerta.PROXIMO_A_VENCER);
++
++        servicio.registrarBaja(idDe(lecheEnPlazo), 8, null, supervisorId, HOY);
++
++        assertEquals(0, lecheEnPlazo.getCantidadDisponible());
++        assertEquals(EstadoAlerta.CERRADA, alerta.getEstado());
++        assertFalse(servicio.listarProximosAVencer(HOY).contains(lecheEnPlazo));
++        assertEquals(1, movimientoRepository.todos().size());
++    }
++
++    @Test
++    void registrarBaja_parcialDeUnLoteVencidoSinAlerta_creaYGuardaLaAlertaVencido() {
++        servicio.registrarBaja(idDe(panVencido), 1, "Moho", supervisorId, HOY);
++
++        assertEquals(1, panVencido.getCantidadDisponible());
++        assertEquals(1, alertaRepository.todas().size());
++        Alerta creada = alertaRepository.todas().get(0);
++        assertEquals(TipoAlerta.VENCIDO, creada.getTipo());
++        assertTrue(creada.estaAbierta());
++    }
++
++    @Test
++    void registrarBaja_loteInexistente_rechazaSinGuardarNada() {
++        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
++                () -> servicio.registrarBaja(999L, 1, null, supervisorId, HOY));
++
++        assertEquals("El lote seleccionado no existe.", error.getMessage());
++        assertTrue(movimientoRepository.todos().isEmpty());
++    }
++
++    @Test
++    void registrarBaja_usuarioInexistente_rechazaSinCambios() {
++        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
++                () -> servicio.registrarBaja(idDe(lecheEnPlazo), 1, null, 999L, HOY));
++
++        assertEquals("El usuario no existe.", error.getMessage());
++        assertEquals(8, lecheEnPlazo.getCantidadDisponible());
++        assertTrue(movimientoRepository.todos().isEmpty());
++    }
++
++    @Test
++    void registrarBaja_sinParametroDeFecha_rechazaUnLoteInexistente() {
++        assertThrows(ReglaNegocioException.class, () -> servicio.registrarBaja(999L, 1, null, supervisorId));
++    }
+ }
+diff --git a/src/test/java/ares/presentacion/FilaVencimientoTest.java b/src/test/java/ares/presentacion/FilaVencimientoTest.java
+index 0409a95..fd5423c 100644
+--- a/src/test/java/ares/presentacion/FilaVencimientoTest.java
++++ b/src/test/java/ares/presentacion/FilaVencimientoTest.java
+@@ -57,4 +57,34 @@ class FilaVencimientoTest {
+         assertEquals(1, fila.diasRestantes());
+         assertEquals(6, fila.cantidad());
+     }
++
++    @Test
++    void de_loteNoPriorizado_quedaSinPriorizar() {
++        Lote lote = new Lote(new Producto("Pan tajado 500 g", true, 5, 2), 6, HOY.plusDays(1));
++
++        assertFalse(FilaVencimiento.de(lote, HOY).priorizado());
++    }
++
++    @Test
++    void de_lotePriorizado_copiaLaPrioridad() {
++        Lote lote = new Lote(new Producto("Pan tajado 500 g", true, 5, 2), 6, HOY.plusDays(1));
++        lote.priorizar();
++
++        assertTrue(FilaVencimiento.de(lote, HOY).priorizado());
++    }
++
++    @Test
++    void constructorDeCincoArgumentos_dejaLaFilaSinPriorizar() {
++        FilaVencimiento fila = new FilaVencimiento(1L, "Leche entera 1 L", HOY.plusDays(3), 3, 8);
++
++        assertFalse(fila.priorizado());
++        assertEquals(8, fila.cantidad());
++    }
++
++    @Test
++    void constructorCompleto_conservaLaPrioridad() {
++        FilaVencimiento fila = new FilaVencimiento(1L, "Leche entera 1 L", HOY.plusDays(3), 3, 8, true);
++
++        assertTrue(fila.priorizado());
++    }
+ }
+diff --git a/src/test/java/ares/presentacion/VencimientoControllerTest.java b/src/test/java/ares/presentacion/VencimientoControllerTest.java
+index e647b46..584d0bb 100644
+--- a/src/test/java/ares/presentacion/VencimientoControllerTest.java
++++ b/src/test/java/ares/presentacion/VencimientoControllerTest.java
+@@ -1,5 +1,9 @@
+ package ares.presentacion;
+ 
++import ares.negocio.dominio.Alerta;
++import ares.negocio.dominio.Lote;
++import ares.negocio.dominio.TipoAlerta;
++import ares.negocio.dominio.TipoMovimiento;
+ import jakarta.persistence.EntityManager;
+ import jakarta.persistence.PersistenceContext;
+ import org.junit.jupiter.api.Test;
+@@ -9,6 +13,7 @@ import org.springframework.mock.web.MockHttpSession;
+ import org.springframework.test.context.ActiveProfiles;
+ import org.springframework.transaction.annotation.Transactional;
+ import org.springframework.ui.ExtendedModelMap;
++import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+ 
+ import java.time.LocalDate;
+ import java.util.Comparator;
+@@ -16,12 +21,18 @@ import java.util.List;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNull;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ 
+ /**
+  * Frontera de CU-01-HU-01: qué devuelve el controlador y qué deja en el modelo.
+- * La regla del plazo de aviso se prueba en LoteTest y VencimientoServiceTest.
++ * Frontera de CU-01-HU-02: permisos y mensajes de priorizar y dar de baja.
++ * Las reglas (plazo de aviso, priorizar, descontar y alertas) se prueban en LoteTest y
++ * VencimientoServiceTest.
+  * Datos de V2: pan vencido (lote 3), pan que vence mañana (4), yogur priorizado (5) y leche (1).
++ * Las fechas de V2 son relativas a CURRENT_DATE de la base de datos, no a la zona de Bogotá: las
++ * pruebas de HU-02 usan el lote 1 (leche, vence en unos 3 días, con su alerta abierta), que no
++ * depende de esa diferencia, y no afirman estados «vencido» absolutos.
+  */
+ @SpringBootTest
+ @ActiveProfiles("test")
+@@ -124,4 +135,157 @@ class VencimientoControllerTest {
+         assertEquals(stockAntes, em.createQuery("select sum(l.cantidadDisponible) from Lote l", Long.class)
+                 .getSingleResult());
+     }
++
++    // ---------- CU-01-HU-02: priorizar y dar de baja
++
++    private static final Long LOTE_LECHE = 1L;
++
++    private Lote lecheDesdeLaBase() {
++        em.flush();
++        em.clear();
++        return em.find(Lote.class, LOTE_LECHE);
++    }
++
++    private long bajasPorVencimiento() {
++        return em.createQuery("select count(m) from MovimientoInventario m where m.tipo = :tipo", Long.class)
++                .setParameter("tipo", TipoMovimiento.BAJA_VENCIMIENTO)
++                .getSingleResult();
++    }
++
++    private boolean tieneAlertaDeVencimientoAbierta(Lote lote) {
++        return lote.getAlertas().stream()
++                .anyMatch(a -> a.estaAbierta() && a.getTipo() != TipoAlerta.STOCK_MINIMO);
++    }
++
++    @Test
++    void priorizar_comoSupervisor_priorizaElLoteYConservaSuAlerta() {
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.priorizar(LOTE_LECHE, sesionDe(SUPERVISOR), flash);
++
++        assertEquals("redirect:/vencimientos", vista);
++        assertEquals("Lote priorizado.", flash.getFlashAttributes().get("mensajeExito"));
++        assertNull(flash.getFlashAttributes().get("error"));
++        Lote leche = lecheDesdeLaBase();
++        assertTrue(leche.isPriorizado());
++        assertTrue(tieneAlertaDeVencimientoAbierta(leche), "El lote no se atendió: su alerta sigue abierta.");
++    }
++
++    @Test
++    void priorizar_comoAdministrador_tambienPuede() {
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        controller.priorizar(LOTE_LECHE, sesionDe(FREDDY_ADMINISTRADOR), flash);
++
++        assertEquals("Lote priorizado.", flash.getFlashAttributes().get("mensajeExito"));
++        assertTrue(lecheDesdeLaBase().isPriorizado());
++    }
++
++    @Test
++    void priorizar_comoAuxiliar_avisaDePermisosYNoCambiaNada() {
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.priorizar(LOTE_LECHE, sesionDe(AUXILIAR), flash);
++
++        assertEquals("redirect:/vencimientos", vista);
++        assertTrue(String.valueOf(flash.getFlashAttributes().get("error")).contains("permisos"));
++        assertNull(flash.getFlashAttributes().get("mensajeExito"));
++        assertFalse(lecheDesdeLaBase().isPriorizado());
++    }
++
++    @Test
++    void priorizar_loteInexistente_muestraElMensajeDeLaRegla() {
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.priorizar(999_999L, sesionDe(SUPERVISOR), flash);
++
++        assertEquals("redirect:/vencimientos", vista);
++        assertEquals("El lote seleccionado no existe.", flash.getFlashAttributes().get("error"));
++        assertNull(flash.getFlashAttributes().get("mensajeExito"));
++    }
++
++    @Test
++    void baja_comoSupervisor_descuentaElStockYRegistraElMovimiento() {
++        int stockAntes = em.find(Lote.class, LOTE_LECHE).getCantidadDisponible();
++        long bajasAntes = bajasPorVencimiento();
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.baja(LOTE_LECHE, 3, "Empaque abierto", sesionDe(SUPERVISOR), flash);
++
++        assertEquals("redirect:/vencimientos", vista);
++        assertEquals("Baja registrada.", flash.getFlashAttributes().get("mensajeExito"));
++        assertNull(flash.getFlashAttributes().get("error"));
++        Lote leche = lecheDesdeLaBase();
++        assertEquals(stockAntes - 3, leche.getCantidadDisponible());
++        assertEquals(bajasAntes + 1, bajasPorVencimiento());
++        Long delSupervisor = em.createQuery(
++                        "select count(m) from MovimientoInventario m where m.tipo = :tipo "
++                                + "and m.lote.id = :lote and m.usuario.id = :usuario and m.cantidad = 3 "
++                                + "and m.motivo = 'Empaque abierto'", Long.class)
++                .setParameter("tipo", TipoMovimiento.BAJA_VENCIMIENTO)
++                .setParameter("lote", LOTE_LECHE)
++                .setParameter("usuario", SUPERVISOR)
++                .getSingleResult();
++        assertEquals(1L, delSupervisor);
++        assertTrue(tieneAlertaDeVencimientoAbierta(leche), "Una baja parcial no cierra la alerta del lote.");
++    }
++
++    @Test
++    void baja_comoAuxiliar_avisaDePermisosYNoCambiaNada() {
++        int stockAntes = em.find(Lote.class, LOTE_LECHE).getCantidadDisponible();
++        long bajasAntes = bajasPorVencimiento();
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.baja(LOTE_LECHE, 3, "Intento", sesionDe(AUXILIAR), flash);
++
++        assertEquals("redirect:/vencimientos", vista);
++        assertTrue(String.valueOf(flash.getFlashAttributes().get("error")).contains("permisos"));
++        assertNull(flash.getFlashAttributes().get("mensajeExito"));
++        assertEquals(stockAntes, lecheDesdeLaBase().getCantidadDisponible());
++        assertEquals(bajasAntes, bajasPorVencimiento());
++    }
++
++    @Test
++    void baja_sinCantidad_pideLaCantidadYNoCambiaNada() {
++        long bajasAntes = bajasPorVencimiento();
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.baja(LOTE_LECHE, null, null, sesionDe(SUPERVISOR), flash);
++
++        assertEquals("redirect:/vencimientos", vista);
++        assertEquals("Indica la cantidad de la baja.", flash.getFlashAttributes().get("error"));
++        assertEquals(bajasAntes, bajasPorVencimiento());
++    }
++
++    @Test
++    void baja_mayorQueLaExistencia_muestraElErrorYNoCambiaNada() {
++        int stockAntes = em.find(Lote.class, LOTE_LECHE).getCantidadDisponible();
++        long bajasAntes = bajasPorVencimiento();
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.baja(LOTE_LECHE, stockAntes + 1, null, sesionDe(SUPERVISOR), flash);
++
++        assertEquals("redirect:/vencimientos", vista);
++        assertTrue(String.valueOf(flash.getFlashAttributes().get("error")).contains("supera la existencia"));
++        assertNull(flash.getFlashAttributes().get("mensajeExito"));
++        assertEquals(stockAntes, em.find(Lote.class, LOTE_LECHE).getCantidadDisponible());
++        assertEquals(bajasAntes, bajasPorVencimiento());
++    }
++
++    @Test
++    void baja_totalDelLote_cierraSuAlertaYElLoteSaleDelListado() {
++        int stock = em.find(Lote.class, LOTE_LECHE).getCantidadDisponible();
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        controller.baja(LOTE_LECHE, stock, null, sesionDe(SUPERVISOR), flash);
++
++        assertEquals("Baja registrada.", flash.getFlashAttributes().get("mensajeExito"));
++        Lote leche = lecheDesdeLaBase();
++        assertEquals(0, leche.getCantidadDisponible());
++        assertFalse(leche.getAlertas().stream().anyMatch(Alerta::estaAbierta));
++
++        ExtendedModelMap model = new ExtendedModelMap();
++        controller.listar(sesionDe(SUPERVISOR), model);
++        assertFalse(filasDe(model).stream().anyMatch(f -> f.loteId().equals(LOTE_LECHE)));
++    }
+ }
