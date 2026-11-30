@@ -253,3 +253,11 @@ body {
 }
 .cu02-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 760px) { .cu02-busqueda { grid-template-columns: 1fr; } }
+
+/* CU-01-HU-02: acciones por fila de la pantalla de próximos a vencer */
+.baja-vencimiento { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.baja-vencimiento input { padding: 6px 8px; border: 1px solid var(--borde); border-radius: 6px; font: inherit; font-size: 0.9rem; }
+.baja-vencimiento input[type="number"] { width: 6rem; }
+.baja-vencimiento input[type="text"] { width: 11rem; }
+.baja-vencimiento .boton-secundario { padding: 6px 10px; font-size: 0.9rem; }
+.col-acciones form:first-child { margin: 0; }

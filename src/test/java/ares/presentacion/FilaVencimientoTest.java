@@ -57,4 +57,34 @@ class FilaVencimientoTest {
         assertEquals(1, fila.diasRestantes());
         assertEquals(6, fila.cantidad());
     }
+
+    @Test
+    void de_loteNoPriorizado_quedaSinPriorizar() {
+        Lote lote = new Lote(new Producto("Pan tajado 500 g", true, 5, 2), 6, HOY.plusDays(1));
+
+        assertFalse(FilaVencimiento.de(lote, HOY).priorizado());
+    }
+
+    @Test
+    void de_lotePriorizado_copiaLaPrioridad() {
+        Lote lote = new Lote(new Producto("Pan tajado 500 g", true, 5, 2), 6, HOY.plusDays(1));
+        lote.priorizar();
+
+        assertTrue(FilaVencimiento.de(lote, HOY).priorizado());
+    }
+
+    @Test
+    void constructorDeCincoArgumentos_dejaLaFilaSinPriorizar() {
+        FilaVencimiento fila = new FilaVencimiento(1L, "Leche entera 1 L", HOY.plusDays(3), 3, 8);
+
+        assertFalse(fila.priorizado());
+        assertEquals(8, fila.cantidad());
+    }
+
+    @Test
+    void constructorCompleto_conservaLaPrioridad() {
+        FilaVencimiento fila = new FilaVencimiento(1L, "Leche entera 1 L", HOY.plusDays(3), 3, 8, true);
+
+        assertTrue(fila.priorizado());
+    }
 }
