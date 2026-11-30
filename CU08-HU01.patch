@@ -1,0 +1,1545 @@
+diff --git a/docs/CU08_IMPLEMENTACION.md b/docs/CU08_IMPLEMENTACION.md
+new file mode 100644
+index 0000000..e5e5a5c
+--- /dev/null
++++ b/docs/CU08_IMPLEMENTACION.md
+@@ -0,0 +1,35 @@
++# CU-08-HU-01 — Anular un movimiento de inventario
++
++## Alcance
++
++- Solo el **ADMINISTRADOR** anula movimientos; los demás roles ven un aviso de falta de permisos.
++- Se busca el movimiento por producto y fecha (`/movimientos?productoId=…&fecha=aaaa-mm-dd`), se ven sus datos y se confirma con un motivo obligatorio.
++- El original **no se elimina**: queda con `anulado = true`, motivo, fecha (hora de Bogotá) y responsable. Los anulados siguen apareciendo en el historial con la etiqueta ANULADO.
++- No se crean filas `ANULACION` (el valor sigue en el enum, sin uso).
++- No incluye (es de CU-08-HU-02): excluir anulados del consumo y de las ventas, mensajes explicativos de stock negativo, reevaluar alertas ni el mensaje de doble anulación con fecha y responsable.
++
++## Rutas
++
++- GET `/movimientos?productoId&fecha` — historial con filtro opcional por fecha, columna Estado y botón «Anular» (solo administrador, solo filas vigentes).
++- GET `/movimientos/{id}/anular` — datos del movimiento y formulario del motivo.
++- POST `/movimientos/{id}/anular` — anula. Éxito: redirige a `/movimientos?productoId=<producto>` con «Movimiento anulado.». Regla violada: vuelve a `anular.html` con el error y el motivo escrito.
++
++## Reversión por tipo (`MovimientoInventario.aplicarReversionEnLote`)
++
++| Tipo | Efecto en el lote |
++| --- | --- |
++| `ENTRADA` | `lote.descontarExistencias(cantidad)` (se rechaza si ya se consumió) |
++| `SALIDA_VENTA`, `BAJA_VENCIMIENTO`, `BAJA_DANO`, `BAJA_OTRO` | `lote.reponerExistencias(cantidad)` |
++| `ANULACION` | se rechaza: no es anulable |
++
++`anular(motivo, responsable)` valida, revierte y **solo entonces** marca; si algo lanza, nada queda marcado.
++
++## Datos (V7)
++
++`V7__anulacion_movimientos.sql` agrega a `movimiento_inventario`: `anulado`, `motivo_anulacion`, `fecha_anulacion`, `usuario_anulacion_id` (FK a `usuario`) y el CHECK `ck_movimiento_anulacion`: vigente ⇒ los tres campos vacíos; anulado ⇒ los tres llenos. Los movimientos existentes quedan vigentes. `application.properties` no cambia (`ddl-auto=none`: el esquema lo crea Flyway).
++
++## Puntos de extensión para CU-08-HU-02 (solo se agregan líneas)
++
++- `MovimientoInventario.validarAnulable()`: HU-02 cambia el texto del mensaje.
++- `MovimientoInventario.aplicarReversionEnLote()`: HU-02 agrega una validación previa al inicio.
++- `AnulacionService.reevaluarAlertas(Lote, LocalDate)`: cuerpo vacío con el comentario «CU-08-HU-02, criterio 3»; el campo `AlertaRepository` se usa allí.
+diff --git a/src/main/java/ares/datos/MovimientoRepository.java b/src/main/java/ares/datos/MovimientoRepository.java
+index 9a2eb2c..b981268 100644
+--- a/src/main/java/ares/datos/MovimientoRepository.java
++++ b/src/main/java/ares/datos/MovimientoRepository.java
+@@ -2,8 +2,10 @@ package ares.datos;
+ 
+ import ares.negocio.dominio.MovimientoInventario;
+ 
++import java.time.LocalDate;
+ import java.time.LocalDateTime;
+ import java.util.List;
++import java.util.Optional;
+ 
+ public interface MovimientoRepository {
+ 
+@@ -12,6 +14,16 @@ public interface MovimientoRepository {
+     /** Historial de un producto, del más reciente al más antiguo (CU-02, CU-03, CU-04). */
+     List<MovimientoInventario> listarPorProducto(Long productoId);
+ 
++    /** CU-08: un movimiento con su lote, el producto del lote y su usuario ya cargados. */
++    Optional<MovimientoInventario> buscarPorId(Long id);
++
++    /** CU-08: movimientos del producto cuya fecha (día de Bogotá) es la indicada, del más reciente al más antiguo. */
++    default List<MovimientoInventario> buscarPorProductoYFecha(Long productoId, LocalDate fecha) {
++        return listarPorProducto(productoId).stream()
++                .filter(m -> m.getFecha().toLocalDate().equals(fecha))
++                .toList();
++    }
++
+     /** Solo ventas dentro del rango: inicio inclusivo y fin exclusivo.
+      * La implementacion por defecto mantiene compatibles los repositorios en memoria.
+      * En produccion JPA sobreescribe este metodo con una consulta a H2.
+diff --git a/src/main/java/ares/datos/jpa/MovimientoRepositoryJpa.java b/src/main/java/ares/datos/jpa/MovimientoRepositoryJpa.java
+index 032a866..2944d86 100644
+--- a/src/main/java/ares/datos/jpa/MovimientoRepositoryJpa.java
++++ b/src/main/java/ares/datos/jpa/MovimientoRepositoryJpa.java
+@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
+ 
+ import java.time.LocalDateTime;
+ import java.util.List;
++import java.util.Optional;
+ 
+ @Repository
+ public class MovimientoRepositoryJpa implements MovimientoRepository {
+@@ -29,12 +30,28 @@ public class MovimientoRepositoryJpa implements MovimientoRepository {
+     public List<MovimientoInventario> listarPorProducto(Long productoId) {
+         return em.createQuery(
+                         "select m from MovimientoInventario m join fetch m.lote l join fetch m.usuario "
++                                + "left join fetch m.usuarioAnulacion "
+                                 + "where l.producto.id = :productoId order by m.fecha desc",
+                         MovimientoInventario.class)
+                 .setParameter("productoId", productoId)
+                 .getResultList();
+     }
+ 
++    /** CU-08: trae de una vez el lote, su producto, el usuario y quien anuló, para la pantalla de anulación. */
++    @Override
++    public Optional<MovimientoInventario> buscarPorId(Long id) {
++        if (id == null) {
++            return Optional.empty();
++        }
++        return em.createQuery(
++                        "select m from MovimientoInventario m join fetch m.lote l join fetch l.producto "
++                                + "join fetch m.usuario left join fetch m.usuarioAnulacion where m.id = :id",
++                        MovimientoInventario.class)
++                .setParameter("id", id)
++                .getResultStream()
++                .findFirst();
++    }
++
+     /** CU-05: consultar unicamente ventas en todos los lotes del producto. */
+     @Override
+     public List<MovimientoInventario> listarVentasPorProductoEnRango(
+diff --git a/src/main/java/ares/negocio/dominio/Lote.java b/src/main/java/ares/negocio/dominio/Lote.java
+index a0221be..3de8503 100644
+--- a/src/main/java/ares/negocio/dominio/Lote.java
++++ b/src/main/java/ares/negocio/dominio/Lote.java
+@@ -86,6 +86,17 @@ public class Lote {
+         }
+     }
+ 
++    /**
++     * Regla de CU-08-HU-01: devuelve existencias al lote (revierte una salida o una baja anulada).
++     * Solo suma; no toca las alertas.
++     */
++    public void reponerExistencias(int cantidad) {
++        if (cantidad <= 0) {
++            throw new ReglaNegocioException("La cantidad a reponer debe ser mayor que cero.");
++        }
++        cantidadDisponible += cantidad;
++    }
++
+     public void priorizar() {
+         this.priorizado = true;
+     }
+diff --git a/src/main/java/ares/negocio/dominio/MovimientoInventario.java b/src/main/java/ares/negocio/dominio/MovimientoInventario.java
+index b2e11fe..24f163a 100644
+--- a/src/main/java/ares/negocio/dominio/MovimientoInventario.java
++++ b/src/main/java/ares/negocio/dominio/MovimientoInventario.java
+@@ -25,6 +25,9 @@ import java.time.LocalDateTime;
+ @Table(name = "movimiento_inventario")
+ public class MovimientoInventario {
+ 
++    /** Igual al largo de la columna movimiento_inventario.motivo_anulacion. */
++    private static final int LONGITUD_MAXIMA_MOTIVO = 255;
++
+     @Id
+     @GeneratedValue(strategy = GenerationType.IDENTITY)
+     private Long id;
+@@ -50,6 +53,20 @@ public class MovimientoInventario {
+     @JoinColumn(name = "usuario_id", nullable = false)
+     private Usuario usuario;
+ 
++    /** CU-08: un movimiento anulado no se elimina; queda marcado y sigue en el historial. */
++    @Column(name = "anulado", nullable = false)
++    private boolean anulado;
++
++    @Column(name = "motivo_anulacion", length = 255)
++    private String motivoAnulacion;
++
++    @Column(name = "fecha_anulacion")
++    private LocalDateTime fechaAnulacion;
++
++    @ManyToOne(fetch = FetchType.LAZY)
++    @JoinColumn(name = "usuario_anulacion_id")
++    private Usuario usuarioAnulacion;
++
+     /** Constructor vacío que exige JPA. No usarlo en el código del negocio. */
+     protected MovimientoInventario() {
+     }
+@@ -79,6 +96,69 @@ public class MovimientoInventario {
+         this.fecha = FechaHoraBogota.ahora();
+     }
+ 
++    /**
++     * Regla de CU-08-HU-01: anula el movimiento y revierte su efecto en el lote. El orden es fijo:
++     * primero se valida y se revierte, y SOLO entonces se marca; si algo lanza, nada queda marcado.
++     * No se crea ningún contra-movimiento: el original queda como historial.
++     */
++    public void anular(String motivo, Usuario responsable) {
++        validarAnulable();
++        if (motivo == null || motivo.isBlank()) {
++            throw new ReglaNegocioException("Indica el motivo de la anulación.");
++        }
++        if (motivo.trim().length() > LONGITUD_MAXIMA_MOTIVO) {
++            throw new ReglaNegocioException(
++                    "El motivo de la anulación no puede superar los " + LONGITUD_MAXIMA_MOTIVO + " caracteres.");
++        }
++        if (responsable == null) {
++            throw new ReglaNegocioException("La anulación debe tener un responsable.");
++        }
++        aplicarReversionEnLote();
++        this.anulado = true;
++        this.motivoAnulacion = motivo.trim();
++        this.fechaAnulacion = FechaHoraBogota.ahora();
++        this.usuarioAnulacion = responsable;
++    }
++
++    /** Punto de extensión (CU-08-HU-02 solo cambia el texto del mensaje). */
++    private void validarAnulable() {
++        if (anulado) {
++            throw new ReglaNegocioException("Este movimiento ya fue anulado.");
++        }
++    }
++
++    /**
++     * Punto de extensión (CU-08-HU-02 agrega una validación previa al inicio).
++     * Una entrada se revierte descontando del lote; una salida o una baja, reponiendo en él.
++     */
++    private void aplicarReversionEnLote() {
++        switch (tipo) {
++            case ENTRADA -> lote.descontarExistencias(cantidad);
++            case SALIDA_VENTA, BAJA_VENCIMIENTO, BAJA_DANO, BAJA_OTRO -> lote.reponerExistencias(cantidad);
++            case ANULACION -> throw new ReglaNegocioException("Este tipo de movimiento no se puede anular.");
++        }
++    }
++
++    public boolean isAnulado() {
++        return anulado;
++    }
++
++    public boolean estaVigente() {
++        return !anulado;
++    }
++
++    public String getMotivoAnulacion() {
++        return motivoAnulacion;
++    }
++
++    public LocalDateTime getFechaAnulacion() {
++        return fechaAnulacion;
++    }
++
++    public Usuario getUsuarioAnulacion() {
++        return usuarioAnulacion;
++    }
++
+     /** Atajo para las vistas: el producto del lote afectado. */
+     public Producto getProducto() {
+         return lote.getProducto();
+diff --git a/src/main/java/ares/negocio/servicio/AnulacionService.java b/src/main/java/ares/negocio/servicio/AnulacionService.java
+new file mode 100644
+index 0000000..620d54e
+--- /dev/null
++++ b/src/main/java/ares/negocio/servicio/AnulacionService.java
+@@ -0,0 +1,93 @@
++package ares.negocio.servicio;
++
++import ares.datos.AlertaRepository;
++import ares.datos.LoteRepository;
++import ares.datos.MovimientoRepository;
++import ares.datos.UsuarioRepository;
++import ares.negocio.dominio.Lote;
++import ares.negocio.dominio.MovimientoInventario;
++import ares.negocio.dominio.ReglaNegocioException;
++import ares.negocio.dominio.Usuario;
++import ares.utilidades.FechaHoraBogota;
++import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
++
++import java.time.LocalDate;
++import java.util.List;
++
++/**
++ * CU-08-HU-01: anular un movimiento de inventario registrado por error.
++ * La regla vive en {@link MovimientoInventario#anular}; este servicio solo busca, coordina y guarda.
++ * El movimiento original no se elimina y no se crea ningún contra-movimiento.
++ */
++@Service
++public class AnulacionService {
++
++    private final MovimientoRepository movimientoRepository;
++    private final LoteRepository loteRepository;
++    private final UsuarioRepository usuarioRepository;
++    private final AlertaRepository alertaRepository;
++
++    public AnulacionService(MovimientoRepository movimientoRepository,
++                            LoteRepository loteRepository,
++                            UsuarioRepository usuarioRepository,
++                            AlertaRepository alertaRepository) {
++        this.movimientoRepository = movimientoRepository;
++        this.loteRepository = loteRepository;
++        this.usuarioRepository = usuarioRepository;
++        this.alertaRepository = alertaRepository;
++    }
++
++    /** Movimientos del producto, del más reciente al más antiguo; con fecha, solo los de ese día. */
++    @Transactional(readOnly = true)
++    public List<MovimientoInventario> buscar(Long productoId, LocalDate fecha) {
++        if (productoId == null) {
++            return List.of();
++        }
++        if (fecha == null) {
++            return movimientoRepository.listarPorProducto(productoId);
++        }
++        return movimientoRepository.buscarPorProductoYFecha(productoId, fecha);
++    }
++
++    /** El movimiento con sus datos, para mostrarlo antes de anular. */
++    @Transactional(readOnly = true)
++    public MovimientoInventario obtener(Long movimientoId) {
++        if (movimientoId == null) {
++            throw new ReglaNegocioException("El movimiento seleccionado no existe.");
++        }
++        return movimientoRepository.buscarPorId(movimientoId)
++                .orElseThrow(() -> new ReglaNegocioException("El movimiento seleccionado no existe."));
++    }
++
++    /** Anula el movimiento y revierte su efecto en el lote. Si algo falla, no se guarda nada. */
++    @Transactional
++    public void anular(Long movimientoId, String motivo, Long usuarioId) {
++        anular(movimientoId, motivo, usuarioId, FechaHoraBogota.hoy());
++    }
++
++    /** Versión con fecha explícita para poder probar sin depender del reloj. */
++    @Transactional
++    public void anular(Long movimientoId, String motivo, Long usuarioId, LocalDate hoy) {
++        MovimientoInventario movimiento = obtener(movimientoId);
++        Usuario usuario = buscarUsuario(usuarioId);
++        movimiento.anular(motivo, usuario);
++        Lote lote = movimiento.getLote();
++        loteRepository.guardar(lote);
++        movimientoRepository.guardar(movimiento);
++        reevaluarAlertas(lote, hoy);
++    }
++
++    /** Punto de extensión: el cuerpo lo escribe CU-08-HU-02. */
++    private void reevaluarAlertas(Lote lote, LocalDate hoy) {
++        // CU-08-HU-02, criterio 3
++    }
++
++    private Usuario buscarUsuario(Long usuarioId) {
++        if (usuarioId == null) {
++            throw new ReglaNegocioException("El usuario no existe.");
++        }
++        return usuarioRepository.buscarPorId(usuarioId)
++                .orElseThrow(() -> new ReglaNegocioException("El usuario no existe."));
++    }
++}
+diff --git a/src/main/java/ares/presentacion/MovimientoController.java b/src/main/java/ares/presentacion/MovimientoController.java
+index ffc0edf..88f472d 100644
+--- a/src/main/java/ares/presentacion/MovimientoController.java
++++ b/src/main/java/ares/presentacion/MovimientoController.java
+@@ -1,37 +1,114 @@
+ package ares.presentacion;
+ 
++import ares.negocio.dominio.MovimientoInventario;
+ import ares.negocio.dominio.ReglaNegocioException;
++import ares.negocio.dominio.RolUsuario;
++import ares.negocio.servicio.AnulacionService;
+ import ares.negocio.servicio.MovimientoService;
++import jakarta.servlet.http.HttpSession;
++import org.springframework.format.annotation.DateTimeFormat;
+ import org.springframework.stereotype.Controller;
+ import org.springframework.ui.Model;
+ import org.springframework.web.bind.annotation.GetMapping;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.PostMapping;
+ import org.springframework.web.bind.annotation.RequestMapping;
+ import org.springframework.web.bind.annotation.RequestParam;
++import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+ 
+-/** Historial de movimientos: a donde se llega después de registrar una entrada (CU-03). */
++import java.time.LocalDate;
++
++/**
++ * Historial de movimientos: a donde se llega después de registrar una entrada (CU-03).
++ * CU-08-HU-01: filtrar por fecha y anular un movimiento; la anulación es solo del ADMINISTRADOR.
++ */
+ @Controller
+ @RequestMapping("/movimientos")
+ public class MovimientoController {
+ 
++    private static final String VISTA_ANULAR = "movimientos/anular";
++
+     private final MovimientoService movimientoService;
++    private final AnulacionService anulacionService;
++    private final SesionUsuario sesionUsuario;
+ 
+-    public MovimientoController(MovimientoService movimientoService) {
++    public MovimientoController(MovimientoService movimientoService,
++                                AnulacionService anulacionService,
++                                SesionUsuario sesionUsuario) {
+         this.movimientoService = movimientoService;
++        this.anulacionService = anulacionService;
++        this.sesionUsuario = sesionUsuario;
+     }
+ 
+     @GetMapping
+-    public String verHistorial(@RequestParam(required = false) Long productoId, Model model) {
++    public String verHistorial(@RequestParam(required = false) Long productoId,
++                               @RequestParam(required = false)
++                               @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
++                               HttpSession sesion,
++                               Model model) {
+         model.addAttribute("productos", movimientoService.listarProductos());
+         model.addAttribute("productoId", productoId);
++        model.addAttribute("fecha", fecha);
++        model.addAttribute("puedeAnular", puedeAnular(sesion));
+         if (productoId != null) {
+             try {
+                 var historial = movimientoService.historialDeProducto(productoId);
+                 model.addAttribute("producto", historial.producto());
+-                model.addAttribute("movimientos", historial.movimientos());
++                model.addAttribute("movimientos", fecha == null
++                        ? historial.movimientos()
++                        : anulacionService.buscar(productoId, fecha));
+             } catch (ReglaNegocioException e) {
+                 model.addAttribute("error", e.getMessage());
+             }
+         }
+         return "movimientos/historial";
+     }
+-}
+\ No newline at end of file
++
++    @GetMapping("/{id}/anular")
++    public String formularioAnular(@PathVariable Long id, HttpSession sesion, Model model) {
++        boolean puedeAnular = puedeAnular(sesion);
++        model.addAttribute("puedeAnular", puedeAnular);
++        if (puedeAnular) {
++            try {
++                model.addAttribute("movimiento", anulacionService.obtener(id));
++            } catch (ReglaNegocioException e) {
++                model.addAttribute("error", e.getMessage());
++            }
++        }
++        return VISTA_ANULAR;
++    }
++
++    @PostMapping("/{id}/anular")
++    public String anular(@PathVariable Long id,
++                         @RequestParam(required = false) String motivo,
++                         HttpSession sesion,
++                         Model model,
++                         RedirectAttributes redirectAttributes) {
++        boolean puedeAnular = puedeAnular(sesion);
++        model.addAttribute("puedeAnular", puedeAnular);
++        if (!puedeAnular) {
++            return VISTA_ANULAR;
++        }
++        MovimientoInventario movimiento;
++        try {
++            movimiento = anulacionService.obtener(id);
++        } catch (ReglaNegocioException e) {
++            model.addAttribute("error", e.getMessage());
++            return VISTA_ANULAR;
++        }
++        try {
++            anulacionService.anular(id, motivo, sesionUsuario.usuarioActualId(sesion));
++        } catch (ReglaNegocioException e) {
++            model.addAttribute("movimiento", movimiento);
++            model.addAttribute("motivo", motivo);
++            model.addAttribute("error", e.getMessage());
++            return VISTA_ANULAR;
++        }
++        redirectAttributes.addFlashAttribute("mensajeExito", "Movimiento anulado.");
++        return "redirect:/movimientos?productoId=" + movimiento.getProducto().getId();
++    }
++
++    private boolean puedeAnular(HttpSession sesion) {
++        return sesionUsuario.usuarioActual(sesion).getRol() == RolUsuario.ADMINISTRADOR;
++    }
++}
+diff --git a/src/main/resources/db/migration/V7__anulacion_movimientos.sql b/src/main/resources/db/migration/V7__anulacion_movimientos.sql
+new file mode 100644
+index 0000000..9f5af15
+--- /dev/null
++++ b/src/main/resources/db/migration/V7__anulacion_movimientos.sql
+@@ -0,0 +1,18 @@
++-- CU-08-HU-01. Anulacion de movimientos de inventario.
++-- El movimiento original NO se elimina: queda marcado como anulado, con motivo, fecha y responsable.
++ALTER TABLE movimiento_inventario ADD COLUMN anulado BOOLEAN DEFAULT FALSE NOT NULL;
++ALTER TABLE movimiento_inventario ADD COLUMN motivo_anulacion VARCHAR(255);
++ALTER TABLE movimiento_inventario ADD COLUMN fecha_anulacion TIMESTAMP;
++ALTER TABLE movimiento_inventario ADD COLUMN usuario_anulacion_id BIGINT;
++
++ALTER TABLE movimiento_inventario ADD CONSTRAINT fk_movimiento_usuario_anulacion
++    FOREIGN KEY (usuario_anulacion_id) REFERENCES usuario (id);
++
++-- Coherencia: vigente => los tres campos de anulacion vacios; anulado => los tres llenos.
++ALTER TABLE movimiento_inventario ADD CONSTRAINT ck_movimiento_anulacion CHECK (
++    (anulado = FALSE AND motivo_anulacion IS NULL AND fecha_anulacion IS NULL
++        AND usuario_anulacion_id IS NULL)
++    OR
++    (anulado = TRUE AND motivo_anulacion IS NOT NULL AND fecha_anulacion IS NOT NULL
++        AND usuario_anulacion_id IS NOT NULL)
++);
+diff --git a/src/main/resources/static/css/ares.css b/src/main/resources/static/css/ares.css
+index 3690bbd..38461f4 100644
+--- a/src/main/resources/static/css/ares.css
++++ b/src/main/resources/static/css/ares.css
+@@ -261,3 +261,10 @@ body {
+ .baja-vencimiento input[type="text"] { width: 11rem; }
+ .baja-vencimiento .boton-secundario { padding: 6px 10px; font-size: 0.9rem; }
+ .col-acciones form:first-child { margin: 0; }
++
++/* CU-08-HU-01: movimientos anulados y pantalla de anulación */
++.tabla tr.fila-anulada td { color: var(--suave); }
++.tabla tr.fila-anulada td .nota { display: block; }
++.anulacion-datos { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 20px; }
++.anulacion-datos dt { font-weight: 600; }
++.anulacion-datos dd { margin: 0; }
+diff --git a/src/main/resources/templates/movimientos/anular.html b/src/main/resources/templates/movimientos/anular.html
+new file mode 100644
+index 0000000..3595f05
+--- /dev/null
++++ b/src/main/resources/templates/movimientos/anular.html
+@@ -0,0 +1,61 @@
++<!DOCTYPE html>
++<html xmlns:th="http://www.thymeleaf.org" lang="es">
++<head th:replace="~{fragmentos :: cabecera('Anular movimiento')}"></head>
++<body>
++<header th:replace="~{fragmentos :: menu}"></header>
++
++<main class="contenido">
++    <h1>Anular movimiento</h1>
++    <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
++
++    <p class="cu02-sin-permiso" role="status" th:unless="${puedeAnular}">
++        No tienes permisos para anular movimientos. Solo el administrador puede hacerlo.
++    </p>
++
++    <th:block th:if="${puedeAnular and movimiento != null}">
++        <p class="nota">
++            Anular revierte el efecto del movimiento en el stock y en el lote. El movimiento original
++            no se elimina: queda en el historial marcado como anulado.
++        </p>
++
++        <dl class="anulacion-datos">
++            <dt>Producto</dt>
++            <dd th:text="${movimiento.producto.nombre}">Leche entera 1 L</dd>
++            <dt>Tipo</dt>
++            <dd th:text="${movimiento.tipo}">SALIDA_VENTA</dd>
++            <dt>Cantidad</dt>
++            <dd th:text="${movimiento.cantidad}">2</dd>
++            <dt>Lote</dt>
++            <dd th:text="'#' + ${movimiento.lote.id}">#1</dd>
++            <dt>Fecha</dt>
++            <dd th:text="${#temporals.format(movimiento.fecha, 'dd/MM/yyyy HH:mm')}">04/11/2026 09:30</dd>
++            <dt>Registrado por</dt>
++            <dd th:text="${movimiento.usuario.nombre}">Auxiliar de tienda</dd>
++            <dt>Motivo original</dt>
++            <dd th:text="${movimiento.motivo} ?: '—'">—</dd>
++        </dl>
++
++        <p class="mensaje-error" role="status" th:if="${movimiento.anulado}">
++            Este movimiento ya fue anulado.
++        </p>
++
++        <form class="formulario" method="post" th:unless="${movimiento.anulado}"
++              th:action="@{/movimientos/{id}/anular(id=${movimiento.id})}">
++            <label for="motivo">Motivo de la anulación
++                <textarea id="motivo" name="motivo" rows="3" maxlength="255" required
++                          th:text="${motivo}"></textarea>
++            </label>
++            <div class="grupo-botones">
++                <button class="boton" type="submit">Confirmar</button>
++                <a class="boton-secundario"
++                   th:href="@{/movimientos(productoId=${movimiento.producto.id})}">Cancelar</a>
++            </div>
++        </form>
++    </th:block>
++
++    <p th:if="${movimiento == null}">
++        <a class="boton-secundario" th:href="@{/movimientos}">Volver al historial</a>
++    </p>
++</main>
++</body>
++</html>
+diff --git a/src/main/resources/templates/movimientos/historial.html b/src/main/resources/templates/movimientos/historial.html
+index 4e31984..96a7b0a 100644
+--- a/src/main/resources/templates/movimientos/historial.html
++++ b/src/main/resources/templates/movimientos/historial.html
+@@ -18,6 +18,9 @@
+                     th:text="${p.nombre}"
+                     th:selected="${productoId != null and p.id == productoId}">Leche entera 1 L</option>
+         </select>
++        <label for="fecha">Fecha</label>
++        <input id="fecha" name="fecha" type="date" th:value="${fecha}" onchange="this.form.submit()">
++        <a th:if="${fecha != null}" th:href="@{/movimientos(productoId=${productoId})}">Quitar fecha</a>
+         <noscript><button type="submit">Ver</button></noscript>
+     </form>
+ 
+@@ -25,7 +28,9 @@
+         <h2 th:text="${producto.nombre}">Producto</h2>
+         <p class="nota">Stock actual: <strong th:text="${producto.stockActual}">0</strong></p>
+ 
+-        <p th:if="${#lists.isEmpty(movimientos)}">Este producto todavía no tiene movimientos.</p>
++        <p th:if="${#lists.isEmpty(movimientos)}"
++           th:text="${fecha != null} ? 'Este producto no tiene movimientos en la fecha elegida.' : 'Este producto todavía no tiene movimientos.'">
++            Este producto todavía no tiene movimientos.</p>
+ 
+         <table class="tabla" th:unless="${#lists.isEmpty(movimientos)}">
+             <thead>
+@@ -37,10 +42,12 @@
+                 <th>Vencimiento</th>
+                 <th>Registrado por</th>
+                 <th>Motivo</th>
++                <th>Estado</th>
++                <th th:if="${puedeAnular}">Acciones</th>
+             </tr>
+             </thead>
+             <tbody>
+-            <tr th:each="m : ${movimientos}">
++            <tr th:each="m : ${movimientos}" th:classappend="${m.anulado} ? 'fila-anulada'">
+                 <td th:text="${#temporals.format(m.fecha, 'dd/MM/yyyy HH:mm')}">04/11/2026 09:30</td>
+                 <td>
+                     <span class="etiqueta ok" th:if="${m.tipo.name() == 'ENTRADA'}" th:text="${m.tipo}">ENTRADA</span>
+@@ -51,6 +58,20 @@
+                 <td th:text="${m.lote.fechaVencimiento != null} ? ${#temporals.format(m.lote.fechaVencimiento, 'dd/MM/yyyy')} : '—'">—</td>
+                 <td th:text="${m.usuario.nombre}">Usuario</td>
+                 <td th:text="${m.motivo} ?: '—'">—</td>
++                <td>
++                    <span class="etiqueta neutro" th:if="${m.estaVigente()}">Vigente</span>
++                    <th:block th:if="${m.anulado}">
++                        <span class="etiqueta peligro">ANULADO</span>
++                        <span class="nota" th:text="'Motivo: ' + ${m.motivoAnulacion}">Motivo: error de digitación</span>
++                        <span class="nota"
++                              th:text="${#temporals.format(m.fechaAnulacion, 'dd/MM/yyyy HH:mm')} + ' · ' + ${m.usuarioAnulacion.nombre}">
++                            04/11/2026 09:30 · Freddy Herrera</span>
++                    </th:block>
++                </td>
++                <td class="col-acciones" th:if="${puedeAnular}">
++                    <a class="boton-secundario" th:if="${m.estaVigente()}"
++                       th:href="@{/movimientos/{id}/anular(id=${m.id})}">Anular</a>
++                </td>
+             </tr>
+             </tbody>
+         </table>
+diff --git a/src/test/java/ares/datos/PersistenciaAnulacionTest.java b/src/test/java/ares/datos/PersistenciaAnulacionTest.java
+new file mode 100644
+index 0000000..721c581
+--- /dev/null
++++ b/src/test/java/ares/datos/PersistenciaAnulacionTest.java
+@@ -0,0 +1,133 @@
++package ares.datos;
++
++import ares.negocio.dominio.Lote;
++import ares.negocio.dominio.MovimientoInventario;
++import ares.negocio.dominio.Producto;
++import ares.negocio.dominio.TipoMovimiento;
++import ares.negocio.dominio.Usuario;
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.PersistenceContext;
++import org.junit.jupiter.api.Test;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.test.context.SpringBootTest;
++import org.springframework.test.context.ActiveProfiles;
++import org.springframework.transaction.annotation.Transactional;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNotNull;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * Migración V7 (CU-08-HU-01) contra la H2 de pruebas: el mapeo JPA coincide con las columnas nuevas
++ * y el CHECK ck_movimiento_anulacion mantiene coherentes los tres campos de anulación.
++ * Con los datos de V2 no se afirman ids en posiciones fijas ni fechas absolutas.
++ */
++@SpringBootTest
++@ActiveProfiles("test")
++@Transactional
++class PersistenciaAnulacionTest {
++
++    private static final Long ADMINISTRADOR = 1L;
++
++    @Autowired private ProductoRepository productoRepository;
++    @Autowired private LoteRepository loteRepository;
++    @Autowired private MovimientoRepository movimientoRepository;
++    @Autowired private UsuarioRepository usuarioRepository;
++    @PersistenceContext private EntityManager em;
++
++    private Long idDeUnMovimientoDeV2() {
++        return em.createQuery("select min(m.id) from MovimientoInventario m", Long.class).getSingleResult();
++    }
++
++    @Test
++    void losMovimientosDeV2_quedanVigentesYSinDatosDeAnulacion() {
++        Long total = em.createQuery("select count(m) from MovimientoInventario m", Long.class).getSingleResult();
++        Long vigentes = em.createQuery(
++                "select count(m) from MovimientoInventario m where m.anulado = false "
++                        + "and m.motivoAnulacion is null and m.fechaAnulacion is null "
++                        + "and m.usuarioAnulacion is null", Long.class).getSingleResult();
++
++        assertTrue(total > 0);
++        assertEquals(total, vigentes);
++    }
++
++    @Test
++    void anular_seGuardaYSeLeeDeVueltaDesdeLaBaseSinBorrarElOriginal() {
++        Usuario administrador = usuarioRepository.buscarPorId(ADMINISTRADOR).orElseThrow();
++        Usuario auxiliar = usuarioRepository.buscarPorId(3L).orElseThrow();
++        Producto producto = productoRepository.guardar(new Producto("Avena 400 g", false, 4, 0));
++        Lote lote = loteRepository.guardar(new Lote(producto, 15, null));
++        movimientoRepository.guardar(new MovimientoInventario(TipoMovimiento.ENTRADA, 15, lote, auxiliar));
++        MovimientoInventario salida = new MovimientoInventario(TipoMovimiento.SALIDA_VENTA, 5, lote, auxiliar);
++        lote.descontarExistencias(5);
++        movimientoRepository.guardar(salida);
++        em.flush();
++        em.clear();
++
++        MovimientoInventario aAnular = movimientoRepository.buscarPorId(salida.getId()).orElseThrow();
++        aAnular.anular("Se digitó por error", administrador);
++        loteRepository.guardar(aAnular.getLote());
++        movimientoRepository.guardar(aAnular);
++        em.flush();   // aquí falla si el mapeo o el CHECK no coinciden con la migración V7
++        em.clear();
++
++        MovimientoInventario leido = movimientoRepository.buscarPorId(salida.getId()).orElseThrow();
++        assertTrue(leido.isAnulado());
++        assertEquals("Se digitó por error", leido.getMotivoAnulacion());
++        assertNotNull(leido.getFechaAnulacion());
++        assertEquals(ADMINISTRADOR, leido.getUsuarioAnulacion().getId());
++        assertEquals(15, loteRepository.buscarPorId(lote.getId()).orElseThrow().getCantidadDisponible());
++        assertEquals(2, movimientoRepository.listarPorProducto(producto.getId()).size(),
++                "El historial conserva el original anulado.");
++    }
++
++    @Test
++    void buscarPorId_traeLoteProductoYUsuarioYDevuelveVacioSiNoExiste() {
++        em.flush();
++        em.clear();
++
++        MovimientoInventario movimiento = movimientoRepository.buscarPorId(idDeUnMovimientoDeV2()).orElseThrow();
++
++        var util = em.getEntityManagerFactory().getPersistenceUnitUtil();
++        assertTrue(util.isLoaded(movimiento.getLote()));
++        assertTrue(util.isLoaded(movimiento.getLote().getProducto()));
++        assertTrue(util.isLoaded(movimiento.getUsuario()));
++        assertFalse(movimientoRepository.buscarPorId(999_999L).isPresent());
++        assertFalse(movimientoRepository.buscarPorId(null).isPresent());
++    }
++
++    @Test
++    void check_anuladoSinMotivoFechaNiResponsable_seRechaza() {
++        Long id = idDeUnMovimientoDeV2();
++
++        assertThrows(RuntimeException.class, () -> em.createNativeQuery(
++                        "update movimiento_inventario set anulado = true where id = :id")
++                .setParameter("id", id).executeUpdate());
++    }
++
++    @Test
++    void check_vigenteConDatosDeAnulacion_seRechaza() {
++        Long id = idDeUnMovimientoDeV2();
++
++        assertThrows(RuntimeException.class, () -> em.createNativeQuery(
++                        "update movimiento_inventario set motivo_anulacion = 'Suelto' where id = :id")
++                .setParameter("id", id).executeUpdate());
++    }
++
++    @Test
++    void check_anuladoConLosTresCampos_seAcepta() {
++        Long id = idDeUnMovimientoDeV2();
++
++        int filas = em.createNativeQuery(
++                        "update movimiento_inventario set anulado = true, motivo_anulacion = 'Error', "
++                                + "fecha_anulacion = CURRENT_TIMESTAMP, usuario_anulacion_id = :usuario "
++                                + "where id = :id")
++                .setParameter("usuario", ADMINISTRADOR)
++                .setParameter("id", id)
++                .executeUpdate();
++
++        assertEquals(1, filas);
++    }
++}
+diff --git a/src/test/java/ares/datos/memoria/MovimientoRepositoryEnMemoria.java b/src/test/java/ares/datos/memoria/MovimientoRepositoryEnMemoria.java
+index c9490c3..724333f 100644
+--- a/src/test/java/ares/datos/memoria/MovimientoRepositoryEnMemoria.java
++++ b/src/test/java/ares/datos/memoria/MovimientoRepositoryEnMemoria.java
+@@ -7,6 +7,7 @@ import java.util.ArrayList;
+ import java.util.Comparator;
+ import java.util.List;
+ import java.util.Objects;
++import java.util.Optional;
+ 
+ public class MovimientoRepositoryEnMemoria implements MovimientoRepository {
+ 
+@@ -28,6 +29,15 @@ public class MovimientoRepositoryEnMemoria implements MovimientoRepository {
+                 .toList();
+     }
+ 
++    /** No asigna ids al guardar: las pruebas los ponen con DatosDePrueba.asignarId. */
++    @Override
++    public Optional<MovimientoInventario> buscarPorId(Long id) {
++        if (id == null) {
++            return Optional.empty();
++        }
++        return movimientos.stream().filter(m -> id.equals(m.getId())).findFirst();
++    }
++
+     public List<MovimientoInventario> todos() {
+         return new ArrayList<>(movimientos);
+     }
+diff --git a/src/test/java/ares/negocio/dominio/LoteTest.java b/src/test/java/ares/negocio/dominio/LoteTest.java
+index 746c625..d5ba209 100644
+--- a/src/test/java/ares/negocio/dominio/LoteTest.java
++++ b/src/test/java/ares/negocio/dominio/LoteTest.java
+@@ -368,4 +368,45 @@ class LoteTest {
+         assertTrue(nueva.isPresent());
+         assertEquals(TipoAlerta.PROXIMO_A_VENCER, nueva.get().getTipo());
+     }
++
++    // ---------- CU-08-HU-01: reponer existencias
++
++    @Test
++    void reponerExistencias_cantidadValida_suma() {
++        Lote lote = new Lote(leche, 10, HOY.plusDays(5));
++        lote.descontarExistencias(4);
++
++        lote.reponerExistencias(4);
++
++        assertEquals(10, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void reponerExistencias_cero_rechazaYNoCambiaNada() {
++        Lote lote = new Lote(leche, 10, HOY.plusDays(5));
++
++        assertThrows(ReglaNegocioException.class, () -> lote.reponerExistencias(0));
++        assertEquals(10, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void reponerExistencias_negativa_rechazaYNoCambiaNada() {
++        Lote lote = new Lote(leche, 10, HOY.plusDays(5));
++
++        assertThrows(ReglaNegocioException.class, () -> lote.reponerExistencias(-2));
++        assertEquals(10, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void reponerExistencias_noTocaLasAlertas() {
++        Lote lote = new Lote(leche, 10, HOY.plusDays(2));
++        Alerta alerta = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, lote);
++        lote.descontarExistencias(10);
++        assertEquals(EstadoAlerta.CERRADA, alerta.getEstado());
++
++        lote.reponerExistencias(10);
++
++        assertEquals(10, lote.getCantidadDisponible());
++        assertEquals(EstadoAlerta.CERRADA, alerta.getEstado());
++    }
+ }
+diff --git a/src/test/java/ares/negocio/dominio/MovimientoInventarioTest.java b/src/test/java/ares/negocio/dominio/MovimientoInventarioTest.java
+index b39b5c3..91f0c3a 100644
+--- a/src/test/java/ares/negocio/dominio/MovimientoInventarioTest.java
++++ b/src/test/java/ares/negocio/dominio/MovimientoInventarioTest.java
+@@ -2,17 +2,22 @@ package ares.negocio.dominio;
+ 
+ import org.junit.jupiter.api.Test;
+ 
++import java.util.List;
++
+ import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.junit.jupiter.api.Assertions.assertNotNull;
+ import static org.junit.jupiter.api.Assertions.assertNull;
+ import static org.junit.jupiter.api.Assertions.assertSame;
+ import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
+ 
+ class MovimientoInventarioTest {
+ 
+     private final Usuario auxiliar = new Usuario("Auxiliar de tienda", "auxiliar", RolUsuario.AUXILIAR, "hash");
+     private final Producto arroz = new Producto("Arroz 500 g", false, 10, 0);
+     private final Lote lote = new Lote(arroz, 30, null);
++    private final Usuario administrador = new Usuario("Freddy Herrera", "freddy", RolUsuario.ADMINISTRADOR, "hash");
+ 
+     @Test
+     void crear_entradaValida_guardaDatosYFecha() {
+@@ -43,4 +48,115 @@ class MovimientoInventarioTest {
+ 
+         assertNull(movimiento.getMotivo());
+     }
++
++    // ---------- CU-08-HU-01: anular
++
++    private MovimientoInventario salidaDe(Lote loteAfectado, TipoMovimiento tipo, int cantidad) {
++        loteAfectado.descontarExistencias(cantidad);
++        return new MovimientoInventario(tipo, cantidad, loteAfectado, auxiliar);
++    }
++
++    @Test
++    void crear_nuevoMovimiento_quedaVigenteYSinDatosDeAnulacion() {
++        MovimientoInventario movimiento = new MovimientoInventario(TipoMovimiento.ENTRADA, 30, lote, auxiliar);
++
++        assertFalse(movimiento.isAnulado());
++        assertTrue(movimiento.estaVigente());
++        assertNull(movimiento.getMotivoAnulacion());
++        assertNull(movimiento.getFechaAnulacion());
++        assertNull(movimiento.getUsuarioAnulacion());
++    }
++
++    @Test
++    void anular_salidaValida_marcaGuardaMotivoFechaYResponsableYRepone() {
++        MovimientoInventario salida = salidaDe(lote, TipoMovimiento.SALIDA_VENTA, 5);
++
++        salida.anular("  Se digitó dos veces  ", administrador);
++
++        assertTrue(salida.isAnulado());
++        assertFalse(salida.estaVigente());
++        assertEquals("Se digitó dos veces", salida.getMotivoAnulacion());
++        assertNotNull(salida.getFechaAnulacion());
++        assertSame(administrador, salida.getUsuarioAnulacion());
++        assertEquals(30, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void anular_entradaSinConsumir_descuentaDelLote() {
++        MovimientoInventario entrada = new MovimientoInventario(TipoMovimiento.ENTRADA, 30, lote, auxiliar);
++
++        entrada.anular("Entrada registrada por error", administrador);
++
++        assertTrue(entrada.isAnulado());
++        assertEquals(0, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void anular_cadaTipoDeSalidaYBaja_reponeLaCantidadEnElLote() {
++        for (TipoMovimiento tipo : List.of(TipoMovimiento.SALIDA_VENTA, TipoMovimiento.BAJA_VENCIMIENTO,
++                TipoMovimiento.BAJA_DANO, TipoMovimiento.BAJA_OTRO)) {
++            Lote otroLote = new Lote(arroz, 10, null);
++            MovimientoInventario movimiento = salidaDe(otroLote, tipo, 4);
++
++            movimiento.anular("Registrado por error", administrador);
++
++            assertEquals(10, otroLote.getCantidadDisponible(), "Tipo: " + tipo);
++        }
++    }
++
++    @Test
++    void anular_entradaYaConsumida_rechazaYNoMarcaNiCambiaElLote() {
++        MovimientoInventario entrada = new MovimientoInventario(TipoMovimiento.ENTRADA, 30, lote, auxiliar);
++        lote.descontarExistencias(10);
++
++        assertThrows(ReglaNegocioException.class, () -> entrada.anular("Error", administrador));
++
++        assertFalse(entrada.isAnulado());
++        assertNull(entrada.getMotivoAnulacion());
++        assertNull(entrada.getFechaAnulacion());
++        assertNull(entrada.getUsuarioAnulacion());
++        assertEquals(20, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void anular_motivoVacioONulo_rechazaYNoCambiaNada() {
++        MovimientoInventario salida = salidaDe(lote, TipoMovimiento.SALIDA_VENTA, 5);
++
++        assertThrows(ReglaNegocioException.class, () -> salida.anular(null, administrador));
++        assertThrows(ReglaNegocioException.class, () -> salida.anular("   ", administrador));
++
++        assertFalse(salida.isAnulado());
++        assertEquals(25, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void anular_motivoMasLargoQueLaColumna_rechaza() {
++        MovimientoInventario salida = salidaDe(lote, TipoMovimiento.SALIDA_VENTA, 5);
++
++        assertThrows(ReglaNegocioException.class, () -> salida.anular("x".repeat(256), administrador));
++
++        assertFalse(salida.isAnulado());
++        assertEquals(25, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void anular_sinResponsable_rechazaYNoCambiaNada() {
++        MovimientoInventario salida = salidaDe(lote, TipoMovimiento.SALIDA_VENTA, 5);
++
++        assertThrows(ReglaNegocioException.class, () -> salida.anular("Error", null));
++
++        assertFalse(salida.isAnulado());
++        assertEquals(25, lote.getCantidadDisponible());
++    }
++
++    @Test
++    void anular_unMovimientoYaAnulado_seRechazaYNoRepone() {
++        MovimientoInventario salida = salidaDe(lote, TipoMovimiento.SALIDA_VENTA, 5);
++        salida.anular("Primera anulación", administrador);
++
++        assertThrows(ReglaNegocioException.class, () -> salida.anular("Segunda anulación", administrador));
++
++        assertEquals("Primera anulación", salida.getMotivoAnulacion());
++        assertEquals(30, lote.getCantidadDisponible());
++    }
+ }
+diff --git a/src/test/java/ares/negocio/servicio/AnulacionServiceTest.java b/src/test/java/ares/negocio/servicio/AnulacionServiceTest.java
+new file mode 100644
+index 0000000..f5b8aca
+--- /dev/null
++++ b/src/test/java/ares/negocio/servicio/AnulacionServiceTest.java
+@@ -0,0 +1,246 @@
++package ares.negocio.servicio;
++
++import ares.datos.memoria.AlertaRepositoryEnMemoria;
++import ares.datos.memoria.DatosDePrueba;
++import ares.datos.memoria.LoteRepositoryEnMemoria;
++import ares.datos.memoria.MovimientoRepositoryEnMemoria;
++import ares.datos.memoria.UsuarioRepositoryEnMemoria;
++import ares.negocio.dominio.Lote;
++import ares.negocio.dominio.MovimientoInventario;
++import ares.negocio.dominio.Producto;
++import ares.negocio.dominio.ReglaNegocioException;
++import ares.negocio.dominio.RolUsuario;
++import ares.negocio.dominio.TipoMovimiento;
++import ares.negocio.dominio.Usuario;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++
++import java.time.LocalDate;
++import java.time.LocalDateTime;
++import java.util.List;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNotNull;
++import static org.junit.jupiter.api.Assertions.assertSame;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * CU-08-HU-01: anular un movimiento de inventario y buscarlo por producto y fecha.
++ * No usa Spring ni base de datos: repositorios en memoria y una fecha fija.
++ */
++class AnulacionServiceTest {
++
++    private static final LocalDate HOY = LocalDate.of(2026, 11, 4);
++    private static final Long PRODUCTO_ARROZ = 1L;
++    private static final Long PRODUCTO_AVENA = 2L;
++
++    private LoteRepositoryEnMemoria loteRepository;
++    private MovimientoRepositoryEnMemoria movimientoRepository;
++    private UsuarioRepositoryEnMemoria usuarioRepository;
++    private AnulacionService servicio;
++
++    private Usuario administrador;
++    private Long administradorId;
++    private Usuario auxiliar;
++    private Lote loteArroz;
++    private Lote loteAvena;
++    private long siguienteIdMovimiento = 100;
++
++    @BeforeEach
++    void preparar() {
++        loteRepository = new LoteRepositoryEnMemoria();
++        movimientoRepository = new MovimientoRepositoryEnMemoria();
++        usuarioRepository = new UsuarioRepositoryEnMemoria();
++        servicio = new AnulacionService(movimientoRepository, loteRepository, usuarioRepository,
++                new AlertaRepositoryEnMemoria());
++
++        administrador = new Usuario("Freddy Herrera", "freddy", RolUsuario.ADMINISTRADOR, "hash");
++        administradorId = usuarioRepository.agregar(administrador);
++        auxiliar = new Usuario("Auxiliar de tienda", "auxiliar", RolUsuario.AUXILIAR, "hash");
++        usuarioRepository.agregar(auxiliar);
++
++        Producto arroz = new Producto("Arroz 500 g", false, 10, 0);
++        Producto avena = new Producto("Avena 400 g", false, 4, 0);
++        DatosDePrueba.asignarId(arroz, PRODUCTO_ARROZ);
++        DatosDePrueba.asignarId(avena, PRODUCTO_AVENA);
++        loteArroz = loteRepository.guardar(new Lote(arroz, 30, null));
++        loteAvena = loteRepository.guardar(new Lote(avena, 15, null));
++    }
++
++    /** Registra un movimiento ya aplicado al lote, como lo dejaría el caso de uso original. */
++    private MovimientoInventario registrar(TipoMovimiento tipo, int cantidad, Lote lote) {
++        if (tipo != TipoMovimiento.ENTRADA) {
++            lote.descontarExistencias(cantidad);
++        }
++        MovimientoInventario movimiento = new MovimientoInventario(tipo, cantidad, lote, auxiliar);
++        DatosDePrueba.asignarId(movimiento, siguienteIdMovimiento++);
++        return movimientoRepository.guardar(movimiento);
++    }
++
++    @Test
++    void anular_unaSalida_reponeElLoteYMarcaElOriginal() {
++        MovimientoInventario salida = registrar(TipoMovimiento.SALIDA_VENTA, 5, loteArroz);
++        assertEquals(25, loteArroz.getCantidadDisponible());
++
++        servicio.anular(salida.getId(), "Se digitó dos veces", administradorId, HOY);
++
++        assertEquals(30, loteArroz.getCantidadDisponible());
++        assertTrue(salida.isAnulado());
++        assertEquals("Se digitó dos veces", salida.getMotivoAnulacion());
++        assertNotNull(salida.getFechaAnulacion());
++        assertSame(administrador, salida.getUsuarioAnulacion());
++    }
++
++    @Test
++    void anular_unaBaja_reponeElLote() {
++        MovimientoInventario baja = registrar(TipoMovimiento.BAJA_DANO, 3, loteArroz);
++
++        servicio.anular(baja.getId(), "Baja registrada por error", administradorId, HOY);
++
++        assertEquals(30, loteArroz.getCantidadDisponible());
++        assertTrue(baja.isAnulado());
++    }
++
++    @Test
++    void anular_unaEntradaSinConsumir_descuentaDelLote() {
++        MovimientoInventario entrada = registrar(TipoMovimiento.ENTRADA, 15, loteAvena);
++        assertEquals(15, loteAvena.getCantidadDisponible());
++
++        servicio.anular(entrada.getId(), "Entrada duplicada", administradorId, HOY);
++
++        assertEquals(0, loteAvena.getCantidadDisponible());
++        assertTrue(entrada.isAnulado());
++    }
++
++    @Test
++    void anular_sinFechaExplicita_tambienFunciona() {
++        MovimientoInventario salida = registrar(TipoMovimiento.SALIDA_VENTA, 5, loteArroz);
++
++        servicio.anular(salida.getId(), "Error", administradorId);
++
++        assertTrue(salida.isAnulado());
++        assertEquals(30, loteArroz.getCantidadDisponible());
++    }
++
++    @Test
++    void anular_elOriginalNoSeBorraNiSeCreaUnContraMovimiento() {
++        MovimientoInventario salida = registrar(TipoMovimiento.SALIDA_VENTA, 5, loteArroz);
++
++        servicio.anular(salida.getId(), "Error", administradorId, HOY);
++
++        List<MovimientoInventario> todos = movimientoRepository.todos();
++        assertEquals(1, todos.size());
++        assertSame(salida, todos.get(0));
++        assertTrue(todos.stream().noneMatch(m -> m.getTipo() == TipoMovimiento.ANULACION));
++        assertEquals(List.of(salida), movimientoRepository.listarPorProducto(PRODUCTO_ARROZ));
++    }
++
++    @Test
++    void anular_entradaYaConsumida_rechazaSinCambios() {
++        MovimientoInventario entrada = registrar(TipoMovimiento.ENTRADA, 30, loteArroz);
++        loteArroz.descontarExistencias(10);
++
++        assertThrows(ReglaNegocioException.class,
++                () -> servicio.anular(entrada.getId(), "Error", administradorId, HOY));
++
++        assertFalse(entrada.isAnulado());
++        assertEquals(20, loteArroz.getCantidadDisponible());
++        assertEquals(1, movimientoRepository.todos().size());
++    }
++
++    @Test
++    void anular_sinMotivo_rechazaSinCambios() {
++        MovimientoInventario salida = registrar(TipoMovimiento.SALIDA_VENTA, 5, loteArroz);
++
++        assertThrows(ReglaNegocioException.class,
++                () -> servicio.anular(salida.getId(), "  ", administradorId, HOY));
++
++        assertFalse(salida.isAnulado());
++        assertEquals(25, loteArroz.getCantidadDisponible());
++    }
++
++    @Test
++    void anular_movimientoYaAnulado_rechazaYNoRepone() {
++        MovimientoInventario salida = registrar(TipoMovimiento.SALIDA_VENTA, 5, loteArroz);
++        servicio.anular(salida.getId(), "Primera vez", administradorId, HOY);
++
++        assertThrows(ReglaNegocioException.class,
++                () -> servicio.anular(salida.getId(), "Segunda vez", administradorId, HOY));
++
++        assertEquals(30, loteArroz.getCantidadDisponible());
++        assertEquals("Primera vez", salida.getMotivoAnulacion());
++    }
++
++    @Test
++    void anular_movimientoInexistente_rechaza() {
++        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
++                () -> servicio.anular(9999L, "Error", administradorId, HOY));
++
++        assertEquals("El movimiento seleccionado no existe.", error.getMessage());
++    }
++
++    @Test
++    void anular_usuarioInexistente_rechazaSinCambios() {
++        MovimientoInventario salida = registrar(TipoMovimiento.SALIDA_VENTA, 5, loteArroz);
++
++        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
++                () -> servicio.anular(salida.getId(), "Error", 9999L, HOY));
++
++        assertEquals("El usuario no existe.", error.getMessage());
++        assertFalse(salida.isAnulado());
++        assertEquals(25, loteArroz.getCantidadDisponible());
++    }
++
++    @Test
++    void obtener_devuelveElMovimiento() {
++        MovimientoInventario salida = registrar(TipoMovimiento.SALIDA_VENTA, 5, loteArroz);
++
++        assertSame(salida, servicio.obtener(salida.getId()));
++    }
++
++    @Test
++    void obtener_inexistenteONulo_rechaza() {
++        assertThrows(ReglaNegocioException.class, () -> servicio.obtener(9999L));
++        assertThrows(ReglaNegocioException.class, () -> servicio.obtener(null));
++    }
++
++    @Test
++    void buscar_porProductoYFecha_traeSoloLosDeEseDiaYEseProducto() {
++        MovimientoInventario ayer = registrar(TipoMovimiento.SALIDA_VENTA, 2, loteArroz);
++        MovimientoInventario hoyTemprano = registrar(TipoMovimiento.SALIDA_VENTA, 3, loteArroz);
++        MovimientoInventario hoyTarde = registrar(TipoMovimiento.SALIDA_VENTA, 4, loteArroz);
++        MovimientoInventario deOtroProducto = registrar(TipoMovimiento.SALIDA_VENTA, 1, loteAvena);
++        DatosDePrueba.asignarFecha(ayer, HOY.minusDays(1).atTime(23, 59));
++        DatosDePrueba.asignarFecha(hoyTemprano, HOY.atStartOfDay());
++        DatosDePrueba.asignarFecha(hoyTarde, HOY.atTime(23, 59));
++        DatosDePrueba.asignarFecha(deOtroProducto, HOY.atTime(10, 0));
++
++        List<MovimientoInventario> encontrados = servicio.buscar(PRODUCTO_ARROZ, HOY);
++
++        assertEquals(List.of(hoyTarde, hoyTemprano), encontrados);
++    }
++
++    @Test
++    void buscar_fechaSinMovimientos_devuelveListaVacia() {
++        MovimientoInventario salida = registrar(TipoMovimiento.SALIDA_VENTA, 2, loteArroz);
++        DatosDePrueba.asignarFecha(salida, LocalDateTime.of(2026, 11, 1, 9, 0));
++
++        assertTrue(servicio.buscar(PRODUCTO_ARROZ, HOY).isEmpty());
++    }
++
++    @Test
++    void buscar_sinFecha_traeTodoElHistorialDelProductoIncluidosLosAnulados() {
++        MovimientoInventario primero = registrar(TipoMovimiento.SALIDA_VENTA, 2, loteArroz);
++        MovimientoInventario segundo = registrar(TipoMovimiento.SALIDA_VENTA, 3, loteArroz);
++        DatosDePrueba.asignarFecha(primero, HOY.minusDays(2).atTime(9, 0));
++        DatosDePrueba.asignarFecha(segundo, HOY.atTime(9, 0));
++        servicio.anular(primero.getId(), "Error", administradorId, HOY);
++
++        List<MovimientoInventario> historial = servicio.buscar(PRODUCTO_ARROZ, null);
++
++        assertEquals(List.of(segundo, primero), historial);
++        assertTrue(primero.isAnulado());
++    }
++}
+diff --git a/src/test/java/ares/presentacion/EntradaControllerTest.java b/src/test/java/ares/presentacion/EntradaControllerTest.java
+index a77c95e..d45e646 100644
+--- a/src/test/java/ares/presentacion/EntradaControllerTest.java
++++ b/src/test/java/ares/presentacion/EntradaControllerTest.java
+@@ -192,7 +192,7 @@ class EntradaControllerTest {
+                 new ExtendedModelMap(), new RedirectAttributesModelMap());
+         ExtendedModelMap model = new ExtendedModelMap();
+ 
+-        String vista = movimientoController.verHistorial(arroz.getId(), model);
++        String vista = movimientoController.verHistorial(arroz.getId(), null, new MockHttpSession(), model);
+ 
+         assertEquals("movimientos/historial", vista);
+         assertNotNull(model.getAttribute("producto"));
+@@ -203,7 +203,7 @@ class EntradaControllerTest {
+     void verHistorial_sinProducto_soloMuestraElSelector() {
+         ExtendedModelMap model = new ExtendedModelMap();
+ 
+-        assertEquals("movimientos/historial", movimientoController.verHistorial(null, model));
++        assertEquals("movimientos/historial", movimientoController.verHistorial(null, null, new MockHttpSession(), model));
+         assertFalse(model.containsAttribute("movimientos"));
+     }
+ 
+@@ -211,7 +211,7 @@ class EntradaControllerTest {
+     void verHistorial_productoInexistente_muestraError() {
+         ExtendedModelMap model = new ExtendedModelMap();
+ 
+-        movimientoController.verHistorial(9999L, model);
++        movimientoController.verHistorial(9999L, null, new MockHttpSession(), model);
+ 
+         assertNotNull(model.getAttribute("error"));
+     }
+diff --git a/src/test/java/ares/presentacion/MovimientoControllerTest.java b/src/test/java/ares/presentacion/MovimientoControllerTest.java
+new file mode 100644
+index 0000000..b2f2219
+--- /dev/null
++++ b/src/test/java/ares/presentacion/MovimientoControllerTest.java
+@@ -0,0 +1,265 @@
++package ares.presentacion;
++
++import ares.datos.MovimientoRepository;
++import ares.negocio.dominio.Lote;
++import ares.negocio.dominio.MovimientoInventario;
++import ares.negocio.dominio.TipoMovimiento;
++import ares.negocio.dominio.Usuario;
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.PersistenceContext;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.test.context.SpringBootTest;
++import org.springframework.mock.web.MockHttpSession;
++import org.springframework.test.context.ActiveProfiles;
++import org.springframework.transaction.annotation.Transactional;
++import org.springframework.ui.ExtendedModelMap;
++import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
++
++import java.time.LocalDate;
++import java.util.List;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNotNull;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/**
++ * Frontera de CU-08-HU-01: permisos, mensajes y qué deja el controlador en el modelo.
++ * Las reglas se prueban en MovimientoInventarioTest y AnulacionServiceTest.
++ * Los datos de V2 se usan solo como base (usuarios 1, 2 y 3 y el lote 1): cada prueba crea su propio
++ * movimiento y no afirma ids en posiciones fijas ni fechas absolutas, porque las fechas de V2 son
++ * relativas a CURRENT_DATE de la base de datos y no a la zona de Bogotá.
++ */
++@SpringBootTest
++@ActiveProfiles("test")
++@Transactional
++class MovimientoControllerTest {
++
++    private static final Long FREDDY_ADMINISTRADOR = 1L;
++    private static final Long SUPERVISOR = 2L;
++    private static final Long AUXILIAR = 3L;
++    private static final Long LOTE_LECHE = 1L;
++    private static final int CANTIDAD_SALIDA = 2;
++
++    @Autowired private MovimientoController controller;
++    @Autowired private SesionUsuario sesionUsuario;
++    @Autowired private MovimientoRepository movimientoRepository;
++    @PersistenceContext private EntityManager em;
++
++    private Long productoId;
++    private int stockDelLoteAntes;      // existencias del lote ANTES de la salida de la prueba
++    private MovimientoInventario salida;
++
++    @BeforeEach
++    void crearUnaSalida() {
++        Lote lote = em.find(Lote.class, LOTE_LECHE);
++        Usuario auxiliar = em.find(Usuario.class, AUXILIAR);
++        productoId = lote.getProducto().getId();
++        stockDelLoteAntes = lote.getCantidadDisponible();
++        lote.descontarExistencias(CANTIDAD_SALIDA);
++        salida = movimientoRepository.guardar(
++                new MovimientoInventario(TipoMovimiento.SALIDA_VENTA, CANTIDAD_SALIDA, lote, auxiliar));
++        em.flush();
++    }
++
++    private MockHttpSession sesionDe(Long usuarioId) {
++        MockHttpSession sesion = new MockHttpSession();
++        sesionUsuario.cambiarUsuario(sesion, usuarioId);
++        return sesion;
++    }
++
++    private long totalMovimientos() {
++        return em.createQuery("select count(m) from MovimientoInventario m", Long.class).getSingleResult();
++    }
++
++    private Lote loteDesdeLaBase() {
++        em.flush();
++        em.clear();
++        return em.find(Lote.class, LOTE_LECHE);
++    }
++
++    // ---------- GET /movimientos
++
++    @Test
++    void verHistorial_comoAdministrador_puedeAnular() {
++        ExtendedModelMap model = new ExtendedModelMap();
++
++        String vista = controller.verHistorial(productoId, null, sesionDe(FREDDY_ADMINISTRADOR), model);
++
++        assertEquals("movimientos/historial", vista);
++        assertEquals(true, model.getAttribute("puedeAnular"));
++        assertNull(model.getAttribute("fecha"));
++        assertTrue(movimientosDe(model).contains(salida));
++    }
++
++    @Test
++    void verHistorial_comoSupervisorOAuxiliar_noPuedeAnular() {
++        ExtendedModelMap comoSupervisor = new ExtendedModelMap();
++        ExtendedModelMap comoAuxiliar = new ExtendedModelMap();
++
++        controller.verHistorial(productoId, null, sesionDe(SUPERVISOR), comoSupervisor);
++        controller.verHistorial(productoId, null, sesionDe(AUXILIAR), comoAuxiliar);
++
++        assertEquals(false, comoSupervisor.getAttribute("puedeAnular"));
++        assertEquals(false, comoAuxiliar.getAttribute("puedeAnular"));
++    }
++
++    @Test
++    void verHistorial_conFecha_traeSoloLosMovimientosDeEseDia() {
++        LocalDate diaDeLaSalida = salida.getFecha().toLocalDate();
++        ExtendedModelMap model = new ExtendedModelMap();
++
++        controller.verHistorial(productoId, diaDeLaSalida, sesionDe(FREDDY_ADMINISTRADOR), model);
++
++        assertEquals(diaDeLaSalida, model.getAttribute("fecha"));
++        assertNotNull(model.getAttribute("producto"));
++        assertTrue(movimientosDe(model).contains(salida));
++        assertTrue(movimientosDe(model).stream()
++                .allMatch(m -> m.getFecha().toLocalDate().equals(diaDeLaSalida)));
++    }
++
++    @Test
++    void verHistorial_conFechaSinMovimientos_devuelveListaVacia() {
++        ExtendedModelMap model = new ExtendedModelMap();
++
++        controller.verHistorial(productoId, LocalDate.of(2000, 1, 1), sesionDe(FREDDY_ADMINISTRADOR), model);
++
++        assertTrue(movimientosDe(model).isEmpty());
++    }
++
++    @SuppressWarnings("unchecked")
++    private List<MovimientoInventario> movimientosDe(ExtendedModelMap model) {
++        return (List<MovimientoInventario>) model.getAttribute("movimientos");
++    }
++
++    // ---------- GET /movimientos/{id}/anular
++
++    @Test
++    void formularioAnular_comoAdministrador_muestraLosDatosDelMovimiento() {
++        ExtendedModelMap model = new ExtendedModelMap();
++
++        String vista = controller.formularioAnular(salida.getId(), sesionDe(FREDDY_ADMINISTRADOR), model);
++
++        assertEquals("movimientos/anular", vista);
++        assertEquals(true, model.getAttribute("puedeAnular"));
++        MovimientoInventario mostrado = (MovimientoInventario) model.getAttribute("movimiento");
++        assertEquals(salida.getId(), mostrado.getId());
++    }
++
++    @Test
++    void formularioAnular_comoSupervisorOAuxiliar_muestraElAvisoYNoElMovimiento() {
++        for (Long rol : List.of(SUPERVISOR, AUXILIAR)) {
++            ExtendedModelMap model = new ExtendedModelMap();
++
++            String vista = controller.formularioAnular(salida.getId(), sesionDe(rol), model);
++
++            assertEquals("movimientos/anular", vista);
++            assertEquals(false, model.getAttribute("puedeAnular"));
++            assertNull(model.getAttribute("movimiento"));
++        }
++    }
++
++    @Test
++    void formularioAnular_movimientoInexistente_muestraElError() {
++        ExtendedModelMap model = new ExtendedModelMap();
++
++        controller.formularioAnular(999_999L, sesionDe(FREDDY_ADMINISTRADOR), model);
++
++        assertEquals("El movimiento seleccionado no existe.", model.getAttribute("error"));
++    }
++
++    // ---------- POST /movimientos/{id}/anular
++
++    @Test
++    void anular_comoAdministrador_revierteElStockMarcaElOriginalYRedirige() {
++        long totalAntes = totalMovimientos();
++        ExtendedModelMap model = new ExtendedModelMap();
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.anular(salida.getId(), "Se digitó por error",
++                sesionDe(FREDDY_ADMINISTRADOR), model, flash);
++
++        assertEquals("redirect:/movimientos?productoId=" + productoId, vista);
++        assertEquals("Movimiento anulado.", flash.getFlashAttributes().get("mensajeExito"));
++        assertNull(model.getAttribute("error"));
++
++        Lote lote = loteDesdeLaBase();
++        assertEquals(stockDelLoteAntes, lote.getCantidadDisponible());
++        MovimientoInventario leido = em.find(MovimientoInventario.class, salida.getId());
++        assertTrue(leido.isAnulado());
++        assertEquals("Se digitó por error", leido.getMotivoAnulacion());
++        assertNotNull(leido.getFechaAnulacion());
++        assertEquals(FREDDY_ADMINISTRADOR, leido.getUsuarioAnulacion().getId());
++        assertEquals(totalAntes, totalMovimientos(), "El original no se borra y no se crean contra-movimientos.");
++    }
++
++    @Test
++    void anular_comoAuxiliar_muestraElAvisoYNoCambiaNada() {
++        ExtendedModelMap model = new ExtendedModelMap();
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.anular(salida.getId(), "Intento", sesionDe(AUXILIAR), model, flash);
++
++        assertEquals("movimientos/anular", vista);
++        assertEquals(false, model.getAttribute("puedeAnular"));
++        assertNull(flash.getFlashAttributes().get("mensajeExito"));
++        assertEquals(stockDelLoteAntes - CANTIDAD_SALIDA, loteDesdeLaBase().getCantidadDisponible());
++        assertFalse(em.find(MovimientoInventario.class, salida.getId()).isAnulado());
++    }
++
++    @Test
++    void anular_comoSupervisor_tampocoPuede() {
++        ExtendedModelMap model = new ExtendedModelMap();
++
++        String vista = controller.anular(salida.getId(), "Intento", sesionDe(SUPERVISOR), model,
++                new RedirectAttributesModelMap());
++
++        assertEquals("movimientos/anular", vista);
++        assertEquals(false, model.getAttribute("puedeAnular"));
++        assertFalse(em.find(MovimientoInventario.class, salida.getId()).isAnulado());
++    }
++
++    @Test
++    void anular_sinMotivo_vuelveAMostrarElFormularioConElErrorYNoCambiaNada() {
++        ExtendedModelMap model = new ExtendedModelMap();
++        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
++
++        String vista = controller.anular(salida.getId(), "   ", sesionDe(FREDDY_ADMINISTRADOR), model, flash);
++
++        assertEquals("movimientos/anular", vista);
++        assertEquals("Indica el motivo de la anulación.", model.getAttribute("error"));
++        assertEquals("   ", model.getAttribute("motivo"));
++        assertNotNull(model.getAttribute("movimiento"));
++        assertNull(flash.getFlashAttributes().get("mensajeExito"));
++        assertEquals(stockDelLoteAntes - CANTIDAD_SALIDA, loteDesdeLaBase().getCantidadDisponible());
++        assertFalse(em.find(MovimientoInventario.class, salida.getId()).isAnulado());
++    }
++
++    @Test
++    void anular_dosVeces_laSegundaSeRechazaYNoRepone() {
++        controller.anular(salida.getId(), "Primera", sesionDe(FREDDY_ADMINISTRADOR), new ExtendedModelMap(),
++                new RedirectAttributesModelMap());
++        ExtendedModelMap model = new ExtendedModelMap();
++
++        String vista = controller.anular(salida.getId(), "Segunda", sesionDe(FREDDY_ADMINISTRADOR), model,
++                new RedirectAttributesModelMap());
++
++        assertEquals("movimientos/anular", vista);
++        assertNotNull(model.getAttribute("error"));
++        assertEquals(stockDelLoteAntes, loteDesdeLaBase().getCantidadDisponible());
++    }
++
++    @Test
++    void anular_movimientoInexistente_muestraElError() {
++        ExtendedModelMap model = new ExtendedModelMap();
++
++        String vista = controller.anular(999_999L, "Error", sesionDe(FREDDY_ADMINISTRADOR), model,
++                new RedirectAttributesModelMap());
++
++        assertEquals("movimientos/anular", vista);
++        assertEquals("El movimiento seleccionado no existe.", model.getAttribute("error"));
++    }
++}
