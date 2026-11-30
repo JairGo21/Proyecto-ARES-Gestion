@@ -98,6 +98,23 @@ public class Lote {
         return fechaVencimiento != null && fechaVencimiento.isBefore(hoy);
     }
 
+    /**
+     * Regla de CU-01: el lote debe atenderse si tiene existencias, tiene fecha de vencimiento y le
+     * quedan, como máximo, los días de aviso de su producto. Incluye los lotes que YA vencieron
+     * (días restantes negativos) mientras conserven existencias. Un lote sin fecha nunca entra.
+     */
+    public boolean estaEnPlazoDeAviso() {
+        return estaEnPlazoDeAviso(FechaHoraBogota.hoy());
+    }
+
+    /** Versión con fecha explícita para poder probar la regla sin depender del reloj. */
+    public boolean estaEnPlazoDeAviso(LocalDate hoy) {
+        if (cantidadDisponible <= 0 || fechaVencimiento == null) {
+            return false;
+        }
+        return getDiasRestantes(hoy) <= producto.getDiasAviso();
+    }
+
     /** Atributo derivado /diasRestantes. Es null si el lote no tiene fecha de vencimiento. */
     public Integer getDiasRestantes() {
         return getDiasRestantes(FechaHoraBogota.hoy());

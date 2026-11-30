@@ -135,4 +135,63 @@ class LoteTest {
 
         assertTrue(lote.isPriorizado());
     }
+
+    // ---------- CU-01: plazo de aviso (producto con 5 días de aviso)
+
+    @Test
+    void estaEnPlazoDeAviso_dentroDelPlazo_esVerdadero() {
+        Lote lote = new Lote(leche, 10, HOY.plusDays(3));
+
+        assertTrue(lote.estaEnPlazoDeAviso(HOY));
+    }
+
+    @Test
+    void estaEnPlazoDeAviso_justoEnElLimite_esVerdadero() {
+        Lote lote = new Lote(leche, 10, HOY.plusDays(5));
+
+        assertTrue(lote.estaEnPlazoDeAviso(HOY));
+    }
+
+    @Test
+    void estaEnPlazoDeAviso_unDiaFueraDelPlazo_esFalso() {
+        Lote lote = new Lote(leche, 10, HOY.plusDays(6));
+
+        assertFalse(lote.estaEnPlazoDeAviso(HOY));
+    }
+
+    @Test
+    void estaEnPlazoDeAviso_venceHoy_esVerdadero() {
+        Lote lote = new Lote(leche, 10, HOY);
+
+        assertTrue(lote.estaEnPlazoDeAviso(HOY));
+    }
+
+    @Test
+    void estaEnPlazoDeAviso_yaVencidoConExistencias_esVerdadero() {
+        Lote lote = new Lote(leche, 10, HOY.minusDays(2));
+
+        assertTrue(lote.estaEnPlazoDeAviso(HOY));
+    }
+
+    @Test
+    void estaEnPlazoDeAviso_sinExistencias_esFalso() {
+        Lote lote = new Lote(leche, 10, HOY.plusDays(2));
+        lote.descontarExistencias(10);
+
+        assertFalse(lote.estaEnPlazoDeAviso(HOY));
+    }
+
+    @Test
+    void estaEnPlazoDeAviso_sinFechaDeVencimiento_esFalso() {
+        Lote lote = new Lote(leche, 10, null);
+
+        assertFalse(lote.estaEnPlazoDeAviso(HOY));
+    }
+
+    @Test
+    void estaEnPlazoDeAviso_sinParametro_usaLaFechaDeHoyDeBogota() {
+        Lote lote = new Lote(leche, 10, ares.utilidades.FechaHoraBogota.hoy().plusDays(1));
+
+        assertTrue(lote.estaEnPlazoDeAviso());
+    }
 }

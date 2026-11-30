@@ -164,4 +164,23 @@ class PersistenciaTest {
         assertTrue(primero.getId() < 1000L);
         assertEquals(primero.getId() + 1, segundo.getId());
     }
+
+    /** CU-01: la consulta de lotes con vencimiento trae solo lo debido, ordenado y con el producto cargado. */
+    @Test
+    void listarConExistenciaYVencimiento_traeLotesConFechaYExistenciasOrdenadosYConProducto() {
+        em.flush();
+        em.clear();
+
+        List<Lote> lotes = loteRepository.listarConExistenciaYVencimiento();
+
+        assertFalse(lotes.isEmpty());
+        assertTrue(lotes.stream().allMatch(l -> l.getFechaVencimiento() != null && l.getCantidadDisponible() > 0));
+        for (int i = 1; i < lotes.size(); i++) {
+            assertFalse(lotes.get(i).getFechaVencimiento().isBefore(lotes.get(i - 1).getFechaVencimiento()));
+        }
+        var util = em.getEntityManagerFactory().getPersistenceUnitUtil();
+        assertTrue(lotes.stream().allMatch(l -> util.isLoaded(l.getProducto())));
+        // V2: el lote 8 (queso sin fecha) y el 14 (café sin existencias) no aparecen.
+        assertTrue(lotes.stream().noneMatch(l -> l.getId() == 8L || l.getId() == 14L));
+    }
 }

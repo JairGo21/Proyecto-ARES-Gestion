@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head th:replace="~{fragmentos :: cabecera('Próximos a vencer')}"></head>
+<body>
+<header th:replace="~{fragmentos :: menu}"></header>
+
+<main class="contenido">
+    <h1>Lotes próximos a vencer</h1>
+
+    <p class="cu02-sin-permiso" role="status" th:unless="${puedeConsultar}">
+        Solo el supervisor y el administrador pueden consultar los lotes próximos a vencer.
+    </p>
+
+    <th:block th:if="${puedeConsultar}">
+        <p class="nota">
+            Lotes con existencias que están dentro del plazo de aviso de su producto, del vencimiento
+            más cercano al más lejano. Los lotes ya vencidos aparecen primero. Consultar no cambia el inventario.
+        </p>
+
+        <p th:if="${#lists.isEmpty(filas)}">No hay lotes próximos a vencer.</p>
+
+        <table class="tabla" th:unless="${#lists.isEmpty(filas)}">
+            <thead>
+            <tr>
+                <th>Producto</th>
+                <th>Lote</th>
+                <th>Vence</th>
+                <th class="num">Días restantes</th>
+                <th class="num">Cantidad</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="f : ${filas}" th:classappend="${f.vencido()} ? 'fila-peligro' : 'fila-aviso'">
+                <td th:text="${f.producto}">Leche entera 1 L</td>
+                <td th:text="'#' + ${f.loteId}">#1</td>
+                <td th:text="${#temporals.format(f.fechaVencimiento, 'dd/MM/yyyy')}">01/01/2026</td>
+                <td class="num">
+                    <span class="etiqueta" th:classappend="${f.vencido()} ? 'peligro' : 'aviso'"
+                          th:text="${f.etiquetaDias()}">3 días</span>
+                </td>
+                <td class="num" th:text="${f.cantidad}">8</td>
+            </tr>
+            </tbody>
+        </table>
+    </th:block>
+</main>
+</body>
+</html>

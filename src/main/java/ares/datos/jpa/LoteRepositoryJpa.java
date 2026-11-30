@@ -6,6 +6,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -17,6 +18,16 @@ public class LoteRepositoryJpa implements LoteRepository {
     @Override
     public Optional<Lote> buscarPorId(Long id) {
         return Optional.ofNullable(em.find(Lote.class, id));
+    }
+
+    @Override
+    public List<Lote> listarConExistenciaYVencimiento() {
+        return em.createQuery("""
+                select l from Lote l
+                join fetch l.producto
+                where l.cantidadDisponible > 0 and l.fechaVencimiento is not null
+                order by l.fechaVencimiento asc, l.id asc
+                """, Lote.class).getResultList();
     }
 
     @Override
