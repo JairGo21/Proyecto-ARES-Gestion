@@ -86,6 +86,17 @@ public class Lote {
         }
     }
 
+    /**
+     * Regla de CU-08-HU-01: devuelve existencias al lote (revierte una salida o una baja anulada).
+     * Solo suma; no toca las alertas.
+     */
+    public void reponerExistencias(int cantidad) {
+        if (cantidad <= 0) {
+            throw new ReglaNegocioException("La cantidad a reponer debe ser mayor que cero.");
+        }
+        cantidadDisponible += cantidad;
+    }
+
     public void priorizar() {
         this.priorizado = true;
     }

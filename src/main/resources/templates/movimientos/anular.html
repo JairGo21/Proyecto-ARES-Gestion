@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head th:replace="~{fragmentos :: cabecera('Anular movimiento')}"></head>
+<body>
+<header th:replace="~{fragmentos :: menu}"></header>
+
+<main class="contenido">
+    <h1>Anular movimiento</h1>
+    <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
+
+    <p class="cu02-sin-permiso" role="status" th:unless="${puedeAnular}">
+        No tienes permisos para anular movimientos. Solo el administrador puede hacerlo.
+    </p>
+
+    <th:block th:if="${puedeAnular and movimiento != null}">
+        <p class="nota">
+            Anular revierte el efecto del movimiento en el stock y en el lote. El movimiento original
+            no se elimina: queda en el historial marcado como anulado.
+        </p>
+
+        <dl class="anulacion-datos">
+            <dt>Producto</dt>
+            <dd th:text="${movimiento.producto.nombre}">Leche entera 1 L</dd>
+            <dt>Tipo</dt>
+            <dd th:text="${movimiento.tipo}">SALIDA_VENTA</dd>
+            <dt>Cantidad</dt>
+            <dd th:text="${movimiento.cantidad}">2</dd>
+            <dt>Lote</dt>
+            <dd th:text="'#' + ${movimiento.lote.id}">#1</dd>
+            <dt>Fecha</dt>
+            <dd th:text="${#temporals.format(movimiento.fecha, 'dd/MM/yyyy HH:mm')}">04/11/2026 09:30</dd>
+            <dt>Registrado por</dt>
+            <dd th:text="${movimiento.usuario.nombre}">Auxiliar de tienda</dd>
+            <dt>Motivo original</dt>
+            <dd th:text="${movimiento.motivo} ?: '—'">—</dd>
+        </dl>
+
+        <p class="mensaje-error" role="status" th:if="${movimiento.anulado}">
+            Este movimiento ya fue anulado.
+        </p>
+
+        <form class="formulario" method="post" th:unless="${movimiento.anulado}"
+              th:action="@{/movimientos/{id}/anular(id=${movimiento.id})}">
+            <label for="motivo">Motivo de la anulación
+                <textarea id="motivo" name="motivo" rows="3" maxlength="255" required
+                          th:text="${motivo}"></textarea>
+            </label>
+            <div class="grupo-botones">
+                <button class="boton" type="submit">Confirmar</button>
+                <a class="boton-secundario"
+                   th:href="@{/movimientos(productoId=${movimiento.producto.id})}">Cancelar</a>
+            </div>
+        </form>
+    </th:block>
+
+    <p th:if="${movimiento == null}">
+        <a class="boton-secundario" th:href="@{/movimientos}">Volver al historial</a>
+    </p>
+</main>
+</body>
+</html>

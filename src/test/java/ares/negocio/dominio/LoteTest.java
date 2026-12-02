@@ -368,4 +368,45 @@ class LoteTest {
         assertTrue(nueva.isPresent());
         assertEquals(TipoAlerta.PROXIMO_A_VENCER, nueva.get().getTipo());
     }
+
+    // ---------- CU-08-HU-01: reponer existencias
+
+    @Test
+    void reponerExistencias_cantidadValida_suma() {
+        Lote lote = new Lote(leche, 10, HOY.plusDays(5));
+        lote.descontarExistencias(4);
+
+        lote.reponerExistencias(4);
+
+        assertEquals(10, lote.getCantidadDisponible());
+    }
+
+    @Test
+    void reponerExistencias_cero_rechazaYNoCambiaNada() {
+        Lote lote = new Lote(leche, 10, HOY.plusDays(5));
+
+        assertThrows(ReglaNegocioException.class, () -> lote.reponerExistencias(0));
+        assertEquals(10, lote.getCantidadDisponible());
+    }
+
+    @Test
+    void reponerExistencias_negativa_rechazaYNoCambiaNada() {
+        Lote lote = new Lote(leche, 10, HOY.plusDays(5));
+
+        assertThrows(ReglaNegocioException.class, () -> lote.reponerExistencias(-2));
+        assertEquals(10, lote.getCantidadDisponible());
+    }
+
+    @Test
+    void reponerExistencias_noTocaLasAlertas() {
+        Lote lote = new Lote(leche, 10, HOY.plusDays(2));
+        Alerta alerta = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, lote);
+        lote.descontarExistencias(10);
+        assertEquals(EstadoAlerta.CERRADA, alerta.getEstado());
+
+        lote.reponerExistencias(10);
+
+        assertEquals(10, lote.getCantidadDisponible());
+        assertEquals(EstadoAlerta.CERRADA, alerta.getEstado());
+    }
 }

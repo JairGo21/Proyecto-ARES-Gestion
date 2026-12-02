@@ -261,3 +261,10 @@ body {
 .baja-vencimiento input[type="text"] { width: 11rem; }
 .baja-vencimiento .boton-secundario { padding: 6px 10px; font-size: 0.9rem; }
 .col-acciones form:first-child { margin: 0; }
+
+/* CU-08-HU-01: movimientos anulados y pantalla de anulación */
+.tabla tr.fila-anulada td { color: var(--suave); }
+.tabla tr.fila-anulada td .nota { display: block; }
+.anulacion-datos { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 20px; }
+.anulacion-datos dt { font-weight: 600; }
+.anulacion-datos dd { margin: 0; }
