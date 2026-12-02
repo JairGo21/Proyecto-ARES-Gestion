@@ -81,6 +81,7 @@ public class AnulacionService {
     /** Punto de extensión: el cuerpo lo escribe CU-08-HU-02. */
     private void reevaluarAlertas(Lote lote, LocalDate hoy) {
         // CU-08-HU-02, criterio 3
+        lote.evaluarAlertaVencimiento(hoy).ifPresent(alertaRepository::guardar);
     }
 
     private Usuario buscarUsuario(Long usuarioId) {

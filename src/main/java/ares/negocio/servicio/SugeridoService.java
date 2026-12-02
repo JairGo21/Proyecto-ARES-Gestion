@@ -159,13 +159,14 @@ public class SugeridoService {
                 consumoReciente, DIAS_CONSUMO_RECIENTE, semana.incrementoPorcentual());
     }
 
-    /** Unidades vendidas del producto dentro de la ventana de consumo. */
+    /** Unidades vendidas del producto dentro de la ventana de consumo. CU-08-HU-02: ignora las anuladas. */
     private int calcularConsumoReciente(Long productoId, LocalDateTime limite) {
         if (productoId == null) {
             return 0;
         }
         return movimientoRepository.listarPorProducto(productoId).stream()
                 .filter(m -> m.getTipo() == TipoMovimiento.SALIDA_VENTA)
+                .filter(MovimientoInventario::estaVigente)
                 .filter(m -> !m.getFecha().isBefore(limite))
                 .mapToInt(MovimientoInventario::getCantidad)
                 .sum();

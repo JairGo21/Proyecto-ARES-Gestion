@@ -52,7 +52,7 @@ public class MovimientoRepositoryJpa implements MovimientoRepository {
                 .findFirst();
     }
 
-    /** CU-05: consultar unicamente ventas en todos los lotes del producto. */
+    /** CU-05: consultar unicamente ventas en todos los lotes del producto. CU-08-HU-02: excluye las anuladas. */
     @Override
     public List<MovimientoInventario> listarVentasPorProductoEnRango(
             Long productoId, LocalDateTime desde, LocalDateTime hastaExclusive) {
@@ -60,6 +60,7 @@ public class MovimientoRepositoryJpa implements MovimientoRepository {
                         "select m from MovimientoInventario m join m.lote l "
                                 + "where l.producto.id = :productoId "
                                 + "and m.tipo = :tipo "
+                                + "and m.anulado = false "
                                 + "and m.fecha >= :desde and m.fecha < :hasta "
                                 + "order by m.fecha, m.id",
                         MovimientoInventario.class)

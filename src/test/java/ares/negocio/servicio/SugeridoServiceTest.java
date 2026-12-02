@@ -339,4 +339,43 @@ class SugeridoServiceTest {
                 () -> sugeridoService.confirmarSugerido(items, administradorId, false));
         assertTrue(sugeridoRepository.todos().isEmpty());
     }
+
+    // ---------- CU-08-HU-02: criterio 4 — el consumo y el sugerido ignoran ventas anuladas
+
+    @Test
+    void generarSugerido_ignoraLasVentasAnuladas() {
+        // El lote de arroz tiene 7 unidades (del @BeforeEach). Se registra una venta anulada
+        // SIN descontar existencias del lote (el movimiento queda marcado como anulado antes
+        // de guardarse, así que nunca afectó el lote en este escenario de prueba).
+        Lote loteArroz = arroz.getLotes().get(0);
+        // stock = 7; mínimo = 10 → arroz sigue bajo el mínimo independientemente de esta venta
+        MovimientoInventario anulada = new MovimientoInventario(
+                TipoMovimiento.SALIDA_VENTA, 5, loteArroz, administrador);
+        DatosDePrueba.asignarFecha(anulada, SEMANA_NORMAL.minusDays(5).atTime(10, 0));
+        // Marcar como anulada usando reflexión para evitar que anular() llame a reponerExistencias
+        // (ya que el lote no fue descontado). Usamos DatosDePrueba para escribir el campo.
+        DatosDePrueba.asignarId(anulada, 999L);  // necesita id para buscarPorId si se usa
+        // Forzar el campo anulado directamente vía reflexión (igual que DatosDePrueba hace con id)
+        forzarAnulado(anulada);
+        movimientoRepository.guardar(anulada);
+
+        PropuestaSugerido propuesta = sugeridoService.generarSugerido(SEMANA_NORMAL);
+
+        // La venta anulada (5 u.) no suma: el consumo sigue siendo 23 y el sugerido sigue siendo 9
+        LineaSugerida linea = lineaDe(propuesta, "Arroz 500 g");
+        assertEquals(23, linea.consumoReciente(), "La venta anulada no debe sumarse al consumo");
+        assertEquals(9, linea.cantidadSugerida(), "El sugerido no debe cambiar por la venta anulada");
+    }
+
+    /** Escribe el campo «anulado» directamente para simular un movimiento ya anulado sin
+     *  pasar por el flujo completo (que requeriría que el lote esté descontado previamente). */
+    private static void forzarAnulado(MovimientoInventario movimiento) {
+        try {
+            var campo = MovimientoInventario.class.getDeclaredField("anulado");
+            campo.setAccessible(true);
+            campo.set(movimiento, true);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("No se pudo forzar el campo anulado", e);
+        }
+    }
 }

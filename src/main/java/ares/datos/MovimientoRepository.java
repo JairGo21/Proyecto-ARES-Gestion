@@ -27,11 +27,13 @@ public interface MovimientoRepository {
     /** Solo ventas dentro del rango: inicio inclusivo y fin exclusivo.
      * La implementacion por defecto mantiene compatibles los repositorios en memoria.
      * En produccion JPA sobreescribe este metodo con una consulta a H2.
+     * CU-08-HU-02: excluye los movimientos anulados.
      */
     default List<MovimientoInventario> listarVentasPorProductoEnRango(
             Long productoId, LocalDateTime desde, LocalDateTime hastaExclusive) {
         return listarPorProducto(productoId).stream()
                 .filter(m -> m.getTipo() == ares.negocio.dominio.TipoMovimiento.SALIDA_VENTA)
+                .filter(ares.negocio.dominio.MovimientoInventario::estaVigente)
                 .filter(m -> !m.getFecha().isBefore(desde) && m.getFecha().isBefore(hastaExclusive))
                 .toList();
     }

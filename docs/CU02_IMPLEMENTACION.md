@@ -117,3 +117,5 @@ En Linux/macOS:
 - Esta funcionalidad no implementa autenticación real: reutiliza el usuario simulado del
   proyecto. TODO: aplicar el permiso de consulta al ADMINISTRADOR cuando exista control de
   acceso definitivo.
+- **CU-08-HU-02**: las ventas anuladas **no cuentan** en el consumo reciente que usa este
+  sugerido. `SugeridoService.calcularConsumoReciente` filtra con `estaVigente()` antes de sumar.

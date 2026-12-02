@@ -5,11 +5,14 @@ import ares.datos.memoria.DatosDePrueba;
 import ares.datos.memoria.LoteRepositoryEnMemoria;
 import ares.datos.memoria.MovimientoRepositoryEnMemoria;
 import ares.datos.memoria.UsuarioRepositoryEnMemoria;
+import ares.negocio.dominio.Alerta;
+import ares.negocio.dominio.EstadoAlerta;
 import ares.negocio.dominio.Lote;
 import ares.negocio.dominio.MovimientoInventario;
 import ares.negocio.dominio.Producto;
 import ares.negocio.dominio.ReglaNegocioException;
 import ares.negocio.dominio.RolUsuario;
+import ares.negocio.dominio.TipoAlerta;
 import ares.negocio.dominio.TipoMovimiento;
 import ares.negocio.dominio.Usuario;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CU-08-HU-01: anular un movimiento de inventario y buscarlo por producto y fecha.
+ * CU-08-HU-01 y CU-08-HU-02: anular un movimiento de inventario y buscarlo por producto y fecha.
  * No usa Spring ni base de datos: repositorios en memoria y una fecha fija.
  */
 class AnulacionServiceTest {
@@ -39,6 +42,7 @@ class AnulacionServiceTest {
     private LoteRepositoryEnMemoria loteRepository;
     private MovimientoRepositoryEnMemoria movimientoRepository;
     private UsuarioRepositoryEnMemoria usuarioRepository;
+    private AlertaRepositoryEnMemoria alertaRepository;
     private AnulacionService servicio;
 
     private Usuario administrador;
@@ -53,8 +57,9 @@ class AnulacionServiceTest {
         loteRepository = new LoteRepositoryEnMemoria();
         movimientoRepository = new MovimientoRepositoryEnMemoria();
         usuarioRepository = new UsuarioRepositoryEnMemoria();
+        alertaRepository = new AlertaRepositoryEnMemoria();
         servicio = new AnulacionService(movimientoRepository, loteRepository, usuarioRepository,
-                new AlertaRepositoryEnMemoria());
+                alertaRepository);
 
         administrador = new Usuario("Freddy Herrera", "freddy", RolUsuario.ADMINISTRADOR, "hash");
         administradorId = usuarioRepository.agregar(administrador);
@@ -78,6 +83,8 @@ class AnulacionServiceTest {
         DatosDePrueba.asignarId(movimiento, siguienteIdMovimiento++);
         return movimientoRepository.guardar(movimiento);
     }
+
+    // ---------- CU-08-HU-01
 
     @Test
     void anular_unaSalida_reponeElLoteYMarcaElOriginal() {
@@ -242,5 +249,142 @@ class AnulacionServiceTest {
 
         assertEquals(List.of(segundo, primero), historial);
         assertTrue(primero.isAnulado());
+    }
+
+    // ---------- CU-08-HU-02: criterio 3 — reevaluación de alertas
+
+    /** Lote perecedero con alerta de vencimiento cerrada al quedarse en 0.
+     *  Al anular la salida el lote recupera existencias y debe crearse una alerta nueva. */
+    @Test
+    void anular_salidaQueDejoLoteEnCero_creaAlertaProximoAVencer() {
+        // Leche 1 L, perecedera, 5 días de aviso; vence HOY+3 → PROXIMO_A_VENCER
+        Producto leche = new Producto("Leche 1 L", true, 5, 5);
+        DatosDePrueba.asignarId(leche, 10L);
+        Lote loteLeche = loteRepository.guardar(new Lote(leche, 10, HOY.plusDays(3)));
+        // Crear una alerta abierta que se cerrará al descontar
+        Alerta alertaPrevia = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, loteLeche);
+        alertaRepository.guardar(alertaPrevia);
+
+        // Registrar salida que vacía el lote
+        loteLeche.descontarExistencias(10);  // → disponible=0 y cierra la alerta
+        MovimientoInventario salida = new MovimientoInventario(
+                TipoMovimiento.SALIDA_VENTA, 10, loteLeche, auxiliar);
+        DatosDePrueba.asignarId(salida, siguienteIdMovimiento++);
+        movimientoRepository.guardar(salida);
+
+        assertEquals(EstadoAlerta.CERRADA, alertaPrevia.getEstado());
+        assertEquals(0, loteLeche.getCantidadDisponible());
+
+        // Anular la salida: repone existencias y debe crear alerta nueva
+        servicio.anular(salida.getId(), "Error", administradorId, HOY);
+
+        assertEquals(10, loteLeche.getCantidadDisponible());
+        List<Alerta> todas = alertaRepository.todas();
+        // La alerta previa sigue cerrada; debe haber exactamente una nueva abierta
+        long abiertas = todas.stream().filter(Alerta::estaAbierta).count();
+        assertEquals(1, abiertas, "Debe crearse una alerta nueva abierta");
+        Alerta nueva = todas.stream().filter(Alerta::estaAbierta).findFirst().orElseThrow();
+        assertEquals(TipoAlerta.PROXIMO_A_VENCER, nueva.getTipo());
+    }
+
+    @Test
+    void anular_salidaQueDejoLoteEnCero_creaAlertaVencido_siYaVencio() {
+        // Lote vencido (HOY-1): tras reponer existencias la alerta debe ser VENCIDO
+        Producto leche = new Producto("Leche 1 L", true, 5, 5);
+        DatosDePrueba.asignarId(leche, 11L);
+        Lote loteLeche = loteRepository.guardar(new Lote(leche, 8, HOY.minusDays(1)));
+
+        loteLeche.descontarExistencias(8);
+        MovimientoInventario salida = new MovimientoInventario(
+                TipoMovimiento.SALIDA_VENTA, 8, loteLeche, auxiliar);
+        DatosDePrueba.asignarId(salida, siguienteIdMovimiento++);
+        movimientoRepository.guardar(salida);
+
+        servicio.anular(salida.getId(), "Error", administradorId, HOY);
+
+        List<Alerta> abiertas = alertaRepository.todas().stream()
+                .filter(Alerta::estaAbierta).toList();
+        assertEquals(1, abiertas.size());
+        assertEquals(TipoAlerta.VENCIDO, abiertas.get(0).getTipo());
+    }
+
+    @Test
+    void anular_salidaDeUnLoteFueraDePlazo_noCreaAlerta() {
+        // Lote de arroz (no perecedero, sin fecha) → evaluarAlertaVencimiento no crea alerta
+        MovimientoInventario salida = registrar(TipoMovimiento.SALIDA_VENTA, 5, loteArroz);
+
+        servicio.anular(salida.getId(), "Error", administradorId, HOY);
+
+        assertTrue(alertaRepository.todas().isEmpty(),
+                "Un lote sin fecha de vencimiento no debe generar alertas");
+    }
+
+    @Test
+    void anular_entradaQueDejaLoteEnCero_cierraAlertasExistentes() {
+        // Lote perecedero con alerta abierta; anular la entrada lo deja en 0 → alerta se cierra
+        Producto leche = new Producto("Leche 1 L", true, 5, 5);
+        DatosDePrueba.asignarId(leche, 12L);
+        Lote loteLeche = loteRepository.guardar(new Lote(leche, 10, HOY.plusDays(3)));
+        Alerta alerta = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, loteLeche);
+        alertaRepository.guardar(alerta);
+
+        // La entrada tiene la misma cantidad que todo el disponible
+        MovimientoInventario entrada = new MovimientoInventario(
+                TipoMovimiento.ENTRADA, 10, loteLeche, auxiliar);
+        DatosDePrueba.asignarId(entrada, siguienteIdMovimiento++);
+        movimientoRepository.guardar(entrada);
+
+        servicio.anular(entrada.getId(), "Entrada duplicada", administradorId, HOY);
+
+        assertEquals(0, loteLeche.getCantidadDisponible());
+        assertEquals(EstadoAlerta.CERRADA, alerta.getEstado());
+        // evaluarAlertaVencimiento con disponible=0 → no crea nueva alerta
+        long abiertas = alertaRepository.todas().stream().filter(Alerta::estaAbierta).count();
+        assertEquals(0, abiertas);
+    }
+
+    @Test
+    void anular_entradaRechazadaPorNegativo_noCambiaAlertasNiStock() {
+        // Entrada de 30, lote tiene 20 (10 consumidas) → rechaza
+        Producto leche = new Producto("Leche 1 L", true, 5, 5);
+        DatosDePrueba.asignarId(leche, 13L);
+        Lote loteLeche = loteRepository.guardar(new Lote(leche, 20, HOY.plusDays(3)));
+        Alerta alerta = Alerta.deVencimiento(TipoAlerta.PROXIMO_A_VENCER, loteLeche);
+        alertaRepository.guardar(alerta);
+
+        MovimientoInventario entrada = new MovimientoInventario(
+                TipoMovimiento.ENTRADA, 30, loteLeche, auxiliar);
+        DatosDePrueba.asignarId(entrada, siguienteIdMovimiento++);
+        movimientoRepository.guardar(entrada);
+
+        assertThrows(ReglaNegocioException.class,
+                () -> servicio.anular(entrada.getId(), "Error", administradorId, HOY));
+
+        assertEquals(20, loteLeche.getCantidadDisponible());
+        assertTrue(alerta.estaAbierta());
+        assertEquals(1, alertaRepository.todas().size());
+    }
+
+    @Test
+    void anular_segundaVezPorServicio_rechazaYAlertasNoSeCambian() {
+        Producto leche = new Producto("Leche 1 L", true, 5, 5);
+        DatosDePrueba.asignarId(leche, 14L);
+        Lote loteLeche = loteRepository.guardar(new Lote(leche, 10, HOY.plusDays(3)));
+        loteLeche.descontarExistencias(5);
+        MovimientoInventario salida = new MovimientoInventario(
+                TipoMovimiento.SALIDA_VENTA, 5, loteLeche, auxiliar);
+        DatosDePrueba.asignarId(salida, siguienteIdMovimiento++);
+        movimientoRepository.guardar(salida);
+
+        // Primera anulación exitosa
+        servicio.anular(salida.getId(), "Primera", administradorId, HOY);
+        int alertasTrasPrimera = alertaRepository.todas().size();
+
+        // Segunda anulación debe rechazarse
+        assertThrows(ReglaNegocioException.class,
+                () -> servicio.anular(salida.getId(), "Segunda", administradorId, HOY));
+
+        assertEquals(alertasTrasPrimera, alertaRepository.todas().size(),
+                "Las alertas no deben cambiar tras el rechazo de la segunda anulación");
     }
 }

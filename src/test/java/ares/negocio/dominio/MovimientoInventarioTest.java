@@ -159,4 +159,89 @@ class MovimientoInventarioTest {
         assertEquals("Primera anulación", salida.getMotivoAnulacion());
         assertEquals(30, lote.getCantidadDisponible());
     }
+
+    // ---------- CU-08-HU-02: criterio 1 — mensaje con fecha y responsable
+
+    @Test
+    void anular_dosVeces_mensajeContieneNombreDelResponsableYFechaFormateada() {
+        MovimientoInventario salida = salidaDe(lote, TipoMovimiento.SALIDA_VENTA, 5);
+        salida.anular("Primera anulación", administrador);
+
+        // La fecha de anulación la pone el reloj; la recuperamos del objeto para formatearla igual.
+        java.time.format.DateTimeFormatter fmt =
+                java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy 'a las' HH:mm");
+        String fechaEsperada = salida.getFechaAnulacion().format(fmt);
+
+        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
+                () -> salida.anular("Segunda anulación", administrador));
+
+        assertTrue(error.getMessage().contains("Freddy Herrera"),
+                "El mensaje debe contener el nombre del responsable");
+        assertTrue(error.getMessage().contains(fechaEsperada),
+                "El mensaje debe contener la fecha formateada como " + fechaEsperada);
+    }
+
+    // ---------- CU-08-HU-02: criterio 2 — no dejar inventario en negativo
+
+    @Test
+    void anular_entradaConsumidaParcialmente_rechazaConMensajeExplicativoYNoMarcaNiCambiaElLote() {
+        // lote arroz tiene 30 unidades (del campo); se consume 10 → disponible = 20.
+        // La entrada registrada fue de 30, faltante = 10.
+        MovimientoInventario entrada = new MovimientoInventario(TipoMovimiento.ENTRADA, 30, lote, auxiliar);
+        lote.descontarExistencias(10);
+
+        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
+                () -> entrada.anular("Error", administrador));
+
+        assertTrue(error.getMessage().contains("Arroz 500 g"));
+        assertTrue(error.getMessage().contains("30"));   // cantidad de la entrada
+        assertTrue(error.getMessage().contains("20"));   // disponible
+        assertTrue(error.getMessage().contains("-10"));  // quedaría en -10
+        assertFalse(entrada.isAnulado());
+        assertNull(entrada.getMotivoAnulacion());
+        assertNull(entrada.getFechaAnulacion());
+        assertNull(entrada.getUsuarioAnulacion());
+        assertEquals(20, lote.getCantidadDisponible());
+    }
+
+    @Test
+    void anular_entradaConsumidaTotalmente_rechazaYNoMarcaNiCambiaElLote() {
+        MovimientoInventario entrada = new MovimientoInventario(TipoMovimiento.ENTRADA, 30, lote, auxiliar);
+        lote.descontarExistencias(30);
+
+        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
+                () -> entrada.anular("Error", administrador));
+
+        assertTrue(error.getMessage().contains("Arroz 500 g"));
+        assertTrue(error.getMessage().contains("-30"));
+        assertFalse(entrada.isAnulado());
+        assertEquals(0, lote.getCantidadDisponible());
+    }
+
+    @Test
+    void anular_entradaCuantiaIgualADisponible_siSeAnula() {
+        // Borde: disponible == cantidad de la entrada → la reversión deja el lote en 0 (válido).
+        Lote loteNuevo = new Lote(arroz, 15, null);
+        MovimientoInventario entrada = new MovimientoInventario(TipoMovimiento.ENTRADA, 15, loteNuevo, auxiliar);
+
+        entrada.anular("Entrada errónea", administrador);
+
+        assertTrue(entrada.isAnulado());
+        assertEquals(0, loteNuevo.getCantidadDisponible());
+    }
+
+    @Test
+    void anular_salidasYBajas_nuncaSeRechazanPorNegativo() {
+        for (TipoMovimiento tipo : List.of(TipoMovimiento.SALIDA_VENTA, TipoMovimiento.BAJA_VENCIMIENTO,
+                TipoMovimiento.BAJA_DANO, TipoMovimiento.BAJA_OTRO)) {
+            Lote otroLote = new Lote(arroz, 5, null);
+            otroLote.descontarExistencias(5);  // lote en 0; reponer siempre suma, nunca deja negativo
+            MovimientoInventario mov = new MovimientoInventario(tipo, 5, otroLote, auxiliar);
+
+            mov.anular("Error", administrador);
+
+            assertTrue(mov.isAnulado(), "Tipo " + tipo + " debería anularse sin problema");
+            assertEquals(5, otroLote.getCantidadDisponible(), "Tipo " + tipo);
+        }
+    }
 }

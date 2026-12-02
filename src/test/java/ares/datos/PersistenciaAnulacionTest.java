@@ -13,6 +13,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -130,4 +132,47 @@ class PersistenciaAnulacionTest {
 
         assertEquals(1, filas);
     }
+
+    // ---------- CU-08-HU-02: criterio 4 — listarVentasPorProductoEnRango excluye anuladas
+
+    @Test
+    void listarVentasPorProductoEnRango_excluyeLasVentasAnuladas() {
+        Usuario administrador = usuarioRepository.buscarPorId(ADMINISTRADOR).orElseThrow();
+        Usuario auxiliar = usuarioRepository.buscarPorId(3L).orElseThrow();
+        Producto producto = productoRepository.guardar(new Producto("Panela 500 g", false, 5, 0));
+        Lote lote = loteRepository.guardar(new Lote(producto, 30, null));
+
+        // Venta vigente
+        lote.descontarExistencias(10);
+        MovimientoInventario vigente = movimientoRepository.guardar(
+                new MovimientoInventario(TipoMovimiento.SALIDA_VENTA, 10, lote, auxiliar));
+
+        // Venta que se va a anular
+        lote.descontarExistencias(7);
+        MovimientoInventario aAnular = movimientoRepository.guardar(
+                new MovimientoInventario(TipoMovimiento.SALIDA_VENTA, 7, lote, auxiliar));
+        em.flush();
+        em.clear();
+
+        // Anular la segunda venta
+        MovimientoInventario cargada = movimientoRepository.buscarPorId(aAnular.getId()).orElseThrow();
+        cargada.anular("Error de registro", administrador);
+        loteRepository.guardar(cargada.getLote());
+        movimientoRepository.guardar(cargada);
+        em.flush();
+        em.clear();
+
+        // listarVentasPorProductoEnRango NO debe devolver la anulada
+        var desde = java.time.LocalDateTime.now().minusHours(1);
+        var hasta = java.time.LocalDateTime.now().plusHours(1);
+        var ventas = movimientoRepository.listarVentasPorProductoEnRango(producto.getId(), desde, hasta);
+
+        assertEquals(1, ventas.size(), "Solo la venta vigente debe aparecer");
+        assertEquals(vigente.getId(), ventas.get(0).getId());
+
+        // listarPorProducto SÍ debe devolver ambas (incluida la anulada)
+        var historial = movimientoRepository.listarPorProducto(producto.getId());
+        assertEquals(2, historial.size(), "El historial completo incluye la anulada");
+    }
 }
+

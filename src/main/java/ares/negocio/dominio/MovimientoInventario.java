@@ -15,6 +15,7 @@ import jakarta.persistence.Table;
 import ares.utilidades.FechaHoraBogota;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 /**
  * Registro de una entrada, una salida o una baja sobre un lote.
@@ -120,10 +121,36 @@ public class MovimientoInventario {
         this.usuarioAnulacion = responsable;
     }
 
-    /** Punto de extensión (CU-08-HU-02 solo cambia el texto del mensaje). */
+    /** CU-08-HU-02, criterio 1: mensaje con fecha y responsable de la primera anulación. */
     private void validarAnulable() {
         if (anulado) {
+            if (fechaAnulacion != null && usuarioAnulacion != null) {
+                String fecha = fechaAnulacion.format(
+                        DateTimeFormatter.ofPattern("dd/MM/yyyy 'a las' HH:mm"));
+                throw new ReglaNegocioException(
+                        "Este movimiento ya fue anulado el " + fecha
+                                + " por " + usuarioAnulacion.getNombre() + ".");
+            }
             throw new ReglaNegocioException("Este movimiento ya fue anulado.");
+        }
+    }
+
+    /**
+     * CU-08-HU-02, criterio 2: valida que revertir una ENTRADA no deje el lote en negativo.
+     * Solo aplica a ENTRADA: una salida o baja siempre repone, nunca resta.
+     */
+    private void validarQueLaReversionNoDejeInventarioNegativo() {
+        if (tipo == TipoMovimiento.ENTRADA) {
+            int disponible = lote.getCantidadDisponible();
+            if (disponible < cantidad) {
+                int faltante = cantidad - disponible;
+                throw new ReglaNegocioException(
+                        "No se puede anular esta entrada de " + lote.getProducto().getNombre()
+                                + ": ingresó " + cantidad + " unidades al lote y hoy solo quedan "
+                                + disponible + ", así que el lote quedaría en -" + faltante
+                                + ". Primero anula o corrige las salidas y bajas que ya consumieron"
+                                + " esas unidades.");
+            }
         }
     }
 
@@ -132,6 +159,7 @@ public class MovimientoInventario {
      * Una entrada se revierte descontando del lote; una salida o una baja, reponiendo en él.
      */
     private void aplicarReversionEnLote() {
+        validarQueLaReversionNoDejeInventarioNegativo();
         switch (tipo) {
             case ENTRADA -> lote.descontarExistencias(cantidad);
             case SALIDA_VENTA, BAJA_VENCIMIENTO, BAJA_DANO, BAJA_OTRO -> lote.reponerExistencias(cantidad);
