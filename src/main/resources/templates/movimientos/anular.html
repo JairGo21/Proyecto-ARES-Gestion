@@ -36,7 +36,11 @@
         </dl>
 
         <p class="mensaje-error" role="status" th:if="${movimiento.anulado}">
-            Este movimiento ya fue anulado.
+            Este movimiento ya fue anulado
+            el <span th:text="${#temporals.format(movimiento.fechaAnulacion, 'dd/MM/yyyy')}">04/11/2026</span>
+            a las <span th:text="${#temporals.format(movimiento.fechaAnulacion, 'HH:mm')}">09:30</span>
+            por <span th:text="${movimiento.usuarioAnulacion.nombre}">Freddy Herrera</span>.
+            Motivo: <span th:text="${movimiento.motivoAnulacion}">error de digitación</span>.
         </p>
 
         <form class="formulario" method="post" th:unless="${movimiento.anulado}"

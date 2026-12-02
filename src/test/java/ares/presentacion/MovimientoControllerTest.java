@@ -262,4 +262,62 @@ class MovimientoControllerTest {
         assertEquals("movimientos/anular", vista);
         assertEquals("El movimiento seleccionado no existe.", model.getAttribute("error"));
     }
+
+    // ---------- CU-08-HU-02
+
+    @Test
+    void anular_dosVeces_laSegundaDejaEnErrorMensajeConNombreDelResponsable() {
+        // Primera anulación exitosa
+        controller.anular(salida.getId(), "Primera", sesionDe(FREDDY_ADMINISTRADOR),
+                new ExtendedModelMap(), new RedirectAttributesModelMap());
+
+        // Segunda anulación: debe fallar con mensaje que contiene el nombre del responsable
+        ExtendedModelMap model = new ExtendedModelMap();
+        String vista = controller.anular(salida.getId(), "Segunda",
+                sesionDe(FREDDY_ADMINISTRADOR), model, new RedirectAttributesModelMap());
+
+        assertEquals("movimientos/anular", vista);
+        String error = (String) model.getAttribute("error");
+        assertNotNull(error, "Debe haber un mensaje de error");
+        assertTrue(error.contains("Freddy Herrera"),
+                "El mensaje debe contener el nombre del responsable de la primera anulación");
+    }
+
+    @Test
+    void anular_entradaConsumida_dejaEnErrorMensajeExplicativoYNoCambiaElStock() {
+        // Partimos del lote de leche tal como lo dejó @BeforeEach (con la salida de 2 unidades).
+        // Registramos una entrada de 5 unidades sobre ese mismo lote.
+        Lote lote = em.find(Lote.class, LOTE_LECHE);
+        Usuario auxiliar = em.find(Usuario.class, AUXILIAR);
+
+        MovimientoInventario entrada = movimientoRepository.guardar(
+                new MovimientoInventario(TipoMovimiento.ENTRADA, 5, lote, auxiliar));
+        // Consumir 3 de esas 5 unidades (simula ventas posteriores a la entrada).
+        lote.descontarExistencias(3);
+        em.flush();
+        em.clear();
+
+        // Leemos el stock AHORA (tras la entrada y el consumo) como referencia para el assert.
+        // El lote tiene: (stock original - 2 de @BeforeEach + 5 de entrada - 3 consumidas).
+        int stockJustesAntesDelPost = em.find(Lote.class, LOTE_LECHE).getCantidadDisponible();
+
+        // Intentar anular la entrada: el lote tiene 2 menos de lo que entró (5 entrada, 3 quedan),
+        // así que la reversión necesitaría descontar 5 pero solo hay stockJustesAntesDelPost < 5
+        // → debe rechazarse con mensaje explicativo.
+        ExtendedModelMap model = new ExtendedModelMap();
+        String vista = controller.anular(entrada.getId(), "Error",
+                sesionDe(FREDDY_ADMINISTRADOR), model, new RedirectAttributesModelMap());
+
+        assertEquals("movimientos/anular", vista);
+        String error = (String) model.getAttribute("error");
+        assertNotNull(error, "Debe haber un mensaje de error");
+        assertTrue(error.contains("5"), "El mensaje debe mencionar la cantidad de la entrada (5)");
+
+        // El stock del lote NO debe haber cambiado tras el rechazo.
+        em.flush();
+        em.clear();
+        int stockDespues = em.find(Lote.class, LOTE_LECHE).getCantidadDisponible();
+        assertEquals(stockJustesAntesDelPost, stockDespues,
+                "El stock no debe cambiar tras el rechazo");
+    }
 }

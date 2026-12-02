@@ -1,10 +1,16 @@
 package ares.negocio.servicio;
 
 import ares.datos.memoria.AlertaRepositoryEnMemoria;
+import ares.datos.memoria.DatosDePrueba;
 import ares.datos.memoria.MovimientoRepositoryEnMemoria;
 import ares.datos.memoria.ProductoRepositoryEnMemoria;
+import ares.negocio.dominio.Lote;
+import ares.negocio.dominio.MovimientoInventario;
 import ares.negocio.dominio.Producto;
 import ares.negocio.dominio.ReglaNegocioException;
+import ares.negocio.dominio.RolUsuario;
+import ares.negocio.dominio.TipoMovimiento;
+import ares.negocio.dominio.Usuario;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -129,5 +135,33 @@ class ProductoServiceTest {
         assertThrows(ReglaNegocioException.class,
                 () -> productoService.definirCantidadMinima(1L, 0, false));
         assertEquals(10, arroz.getCantidadMinima());
+    }
+
+    // ---------- CU-08-HU-02: criterio 4 — el consumo reciente ignora ventas anuladas
+
+    @Test
+    void calcularConsumoReciente_ignoraLasVentasAnuladas() {
+        // El método recorta la ventana desde FechaHoraBogota.ahora(), así que las fechas
+        // de los movimientos son relativas al instante real (dentro de los últimos 30 días).
+        Producto cafe = productoRepository.guardar(new Producto("Café 250 g", false, 5, 0));
+        Lote lote = new Lote(cafe, 50, null);
+        Usuario admin = new Usuario("Admin", "admin", RolUsuario.ADMINISTRADOR, "hash");
+
+        // Venta vigente dentro de la ventana
+        lote.descontarExistencias(10);
+        movimientoRepository.guardar(
+                new MovimientoInventario(TipoMovimiento.SALIDA_VENTA, 10, lote, admin));
+
+        // Venta anulada dentro de la ventana (el movimiento queda marcado antes de guardarlo)
+        lote.descontarExistencias(7);
+        MovimientoInventario anulada = new MovimientoInventario(
+                TipoMovimiento.SALIDA_VENTA, 7, lote, admin);
+        lote.reponerExistencias(7);   // simular que ya fue anulada (reponer el lote manualmente)
+        anulada.anular("Error", admin);
+        movimientoRepository.guardar(anulada);
+
+        int consumo = productoService.calcularConsumoReciente(cafe.getId());
+
+        assertEquals(10, consumo, "Solo debe contar la venta vigente");
     }
 }

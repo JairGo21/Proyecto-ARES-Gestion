@@ -52,7 +52,7 @@ public class ProductoService {
                 .orElseThrow(() -> new ReglaNegocioException("El producto seleccionado no existe."));
     }
 
-    /** Suma las unidades vendidas (SALIDA_VENTA) en los últimos 30 días. */
+    /** Suma las unidades vendidas (SALIDA_VENTA) en los últimos 30 días. CU-08-HU-02: ignora las anuladas. */
     @Transactional(readOnly = true)
     public int calcularConsumoReciente(Long productoId) {
         if (productoId == null) {
@@ -61,6 +61,7 @@ public class ProductoService {
         LocalDateTime limite = FechaHoraBogota.ahora().minusDays(DIAS_CONSUMO_RECIENTE);
         return movimientoRepository.listarPorProducto(productoId).stream()
                 .filter(m -> m.getTipo() == TipoMovimiento.SALIDA_VENTA)
+                .filter(MovimientoInventario::estaVigente)
                 .filter(m -> !m.getFecha().isBefore(limite))
                 .mapToInt(MovimientoInventario::getCantidad)
                 .sum();

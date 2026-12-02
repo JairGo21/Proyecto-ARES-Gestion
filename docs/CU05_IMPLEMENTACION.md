@@ -62,3 +62,4 @@ Las pruebas automatizadas añadidas cubren calendario de quincenas, totales por 
 - La semana se presenta completa aunque la cantidad solo sume operaciones dentro de los dias filtrados.
 - Las temporadas se etiquetan cuando intersectan la semana; no afectan cantidades ni modifican registros de inventario.
 - Esta funcionalidad no implementa autenticacion real: reutiliza el usuario activo simulado del proyecto. TODO: aplicar permiso de consulta al ADMINISTRADOR cuando exista control de acceso definitivo.
+- **CU-08-HU-02**: las ventas anuladas **no cuentan** en el historial semanal. `MovimientoRepositoryJpa.listarVentasPorProductoEnRango` incluye `and m.anulado = false` y el método `default` de `MovimientoRepository` filtra con `estaVigente()`.
