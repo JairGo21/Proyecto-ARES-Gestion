@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 public class MovimientoRepositoryEnMemoria implements MovimientoRepository {
 
@@ -26,6 +27,15 @@ public class MovimientoRepositoryEnMemoria implements MovimientoRepository {
                 .filter(m -> Objects.equals(m.getLote().getProducto().getId(), productoId))
                 .sorted(Comparator.comparing(MovimientoInventario::getFecha).reversed())
                 .toList();
+    }
+
+    /** No asigna ids al guardar: las pruebas los ponen con DatosDePrueba.asignarId. */
+    @Override
+    public Optional<MovimientoInventario> buscarPorId(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return movimientos.stream().filter(m -> id.equals(m.getId())).findFirst();
     }
 
     public List<MovimientoInventario> todos() {
