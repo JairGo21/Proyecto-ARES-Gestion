@@ -3,51 +3,35 @@
 <head th:replace="~{fragmentos :: cabecera('Temporadas altas')}"></head>
 <body>
 <header th:replace="~{fragmentos :: menu}"></header>
-<main class="contenido">
-    <h1>Temporadas altas</h1>
-    <p class="nota">CU-05 · Define periodos que se marcarán en el historial semanal de ventas.</p>
+
+<main class="contenido contenido-flujo">
+    <header class="page-header"><div class="page-header-copy"><span class="page-eyebrow">ANÁLISIS <span>/</span> CONFIGURACIÓN</span><h1>Temporadas altas</h1><p class="page-lead">Define periodos de mayor demanda para identificarlos en el historial semanal de ventas.</p></div><div class="page-header-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h3"/></svg></div></header>
     <p th:if="${error != null}" class="mensaje-error" th:text="${error}"></p>
     <p th:if="${mensajeExito != null}" class="mensaje-exito" th:text="${mensajeExito}"></p>
-    <h2 th:text="${edicion != null ? 'Editar temporada' : 'Nueva temporada'}">Nueva temporada</h2>
-    <form th:action="@{/ventas/temporadas}" method="post" class="formulario">
-        <input th:if="${edicion != null}" type="hidden" name="id" th:value="${edicion.id}">
-        <label for="nombre">Nombre
-            <input id="nombre" type="text" name="nombre" maxlength="120" required
-                   th:value="${edicion != null ? edicion.nombre : ''}" placeholder="Ej.: Navidad">
-        </label>
-        <label for="fechaInicio">Fecha inicial
-            <input id="fechaInicio" type="date" name="fechaInicio" required
-                   th:value="${edicion != null ? edicion.fechaInicio : ''}">
-        </label>
-        <label for="fechaFin">Fecha final
-            <input id="fechaFin" type="date" name="fechaFin" required
-                   th:value="${edicion != null ? edicion.fechaFin : ''}">
-        </label>
-        <button class="boton" type="submit">Guardar temporada</button>
-        <a th:if="${edicion != null}" th:href="@{/ventas/temporadas}">Cancelar edición</a>
-    </form>
-    <h2>Periodos configurados</h2>
-    <p th:if="${#lists.isEmpty(temporadas)}" class="nota">No hay temporadas altas definidas.</p>
-    <div th:unless="${#lists.isEmpty(temporadas)}" class="cu05-tabla-scroll">
-        <table class="tabla">
-            <thead><tr><th>Nombre</th><th>Desde</th><th>Hasta</th><th>Acciones</th></tr></thead>
-            <tbody>
-                <tr th:each="t : ${temporadas}">
-                    <td th:text="${t.nombre}"></td>
-                    <td th:text="${#temporals.format(t.fechaInicio, 'dd/MM/yyyy')}"></td>
-                    <td th:text="${#temporals.format(t.fechaFin, 'dd/MM/yyyy')}"></td>
-                    <td>
-                        <a th:href="@{/ventas/temporadas(editar=${t.id})}">Editar</a>
-                        <form th:action="@{/ventas/temporadas/{id}/eliminar(id=${t.id})}" method="post" class="cu05-inline"
-                              onsubmit="return confirm('¿Eliminar esta temporada?');">
-                            <button type="submit">Eliminar</button>
-                        </form>
-                    </td>
-                </tr>
-            </tbody>
-        </table>
+
+    <div class="workspace-grid workspace-grid--balanced">
+        <section class="surface-card">
+            <div class="surface-heading"><span class="surface-index">01</span><div><span class="surface-kicker">CONFIGURACIÓN</span><h2 th:text="${edicion != null ? 'Editar temporada' : 'Nueva temporada'}">Nueva temporada</h2><p>Registra el nombre y las fechas que delimitan el periodo.</p></div></div>
+            <form th:action="@{/ventas/temporadas}" method="post" class="formulario formulario-panel">
+                <input th:if="${edicion != null}" type="hidden" name="id" th:value="${edicion.id}">
+                <label for="nombre">Nombre<input id="nombre" type="text" name="nombre" maxlength="120" required th:value="${edicion != null ? edicion.nombre : ''}" placeholder="Ej.: Navidad"></label>
+                <div class="form-grid form-grid--two">
+                    <label for="fechaInicio">Fecha inicial<input id="fechaInicio" type="date" name="fechaInicio" required th:value="${edicion != null ? edicion.fechaInicio : ''}"></label>
+                    <label for="fechaFin">Fecha final<input id="fechaFin" type="date" name="fechaFin" required th:value="${edicion != null ? edicion.fechaFin : ''}"></label>
+                </div>
+                <div class="form-actions"><button class="boton boton-principal" type="submit">Guardar temporada</button><a class="boton-secundario" th:if="${edicion != null}" th:href="@{/ventas/temporadas}">Cancelar edición</a></div>
+            </form>
+        </section>
+
+        <aside class="workspace-aside"><section class="guide-card guide-card--accent"><span class="guide-kicker">PLANIFICACIÓN DE DEMANDA</span><h2>Identifica los periodos especiales</h2><p>Las temporadas configuradas se mostrarán como etiquetas en el historial semanal de ventas y ayudan a contextualizar la demanda.</p><div class="season-visual" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><i>PERIODO</i></div></section><section class="guide-card guide-card--soft"><div class="guide-card-icon">i</div><h3>Ejemplos de temporadas</h3><p>Navidad, regreso a clases o fechas comerciales locales. Define rangos que tengan sentido para el comportamiento de tu inventario.</p></section></aside>
     </div>
-    <p><a th:href="@{/ventas/historial}">Volver al historial de ventas</a></p>
+
+    <section class="surface-card table-workspace season-list-workspace">
+        <div class="table-workspace-heading"><div><span class="surface-kicker">CALENDARIO CONFIGURADO</span><h2>Periodos registrados</h2><p>Administra los rangos que utiliza el historial de ventas.</p></div><span class="table-heading-mark">▦</span></div>
+        <p th:if="${#lists.isEmpty(temporadas)}" class="empty-inline">No hay temporadas altas definidas.</p>
+        <div th:unless="${#lists.isEmpty(temporadas)}" class="cu05-tabla-scroll"><table class="tabla tabla-workspace"><thead><tr><th>Nombre</th><th>Desde</th><th>Hasta</th><th>Acciones</th></tr></thead><tbody><tr th:each="t : ${temporadas}"><td><strong th:text="${t.nombre}"></strong></td><td th:text="${#temporals.format(t.fechaInicio, 'dd/MM/yyyy')}"></td><td th:text="${#temporals.format(t.fechaFin, 'dd/MM/yyyy')}"></td><td><div class="row-actions"><a class="accion-tabla" th:href="@{/ventas/temporadas(editar=${t.id})}">Editar</a><form th:action="@{/ventas/temporadas/{id}/eliminar(id=${t.id})}" method="post" class="cu05-inline" onsubmit="return confirm('¿Eliminar esta temporada?');"><button class="accion-tabla accion-tabla--danger" type="submit">Eliminar</button></form></div></td></tr></tbody></table></div>
+    </section>
+    <div class="page-bottom-link"><a class="inline-action" th:href="@{/ventas/historial}">Volver al historial de ventas <span aria-hidden="true">→</span></a></div>
 </main>
 </body>
 </html>

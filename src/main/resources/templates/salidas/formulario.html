@@ -4,43 +4,86 @@
 <body>
 <header th:replace="~{fragmentos :: menu}"></header>
 
-<main class="contenido">
-    <h1>Registrar salida de inventario</h1>
+<main class="contenido contenido-flujo">
+    <header class="page-header">
+        <div class="page-header-copy">
+            <span class="page-eyebrow">OPERACIÓN <span>/</span> MOVIMIENTO DE INVENTARIO</span>
+            <h1>Registrar salida</h1>
+            <p class="page-lead">Registra el retiro de unidades y deja identificado el motivo de la operación.</p>
+        </div>
+        <div class="page-header-icon page-header-icon--amber" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 8V21m0 0-5-5m5 5 5-5M4 3h16"/></svg>
+        </div>
+    </header>
 
     <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
 
-    <form class="formulario" method="post" th:action="@{/salidas}">
-        <label for="productoId">Producto
-            <select id="productoId" name="productoId" required>
-                <option value="">-- Seleccione un producto --</option>
-                <option th:each="p : ${productos}"
-                        th:value="${p.id}"
-                        th:text="${p.nombre + ' (Stock: ' + p.stockActual + ')'}"
-                        th:selected="${p.id == productoSeleccionadoId}">
-                </option>
-            </select>
-        </label>
+    <div class="workspace-grid">
+        <section class="workspace-main surface-card">
+            <div class="surface-heading">
+                <span class="surface-index surface-index--amber">01</span>
+                <div>
+                    <span class="surface-kicker">NUEVO REGISTRO</span>
+                    <h2>Datos de la salida</h2>
+                    <p>Selecciona el producto y especifica las unidades que salen del inventario.</p>
+                </div>
+            </div>
 
-        <label for="cantidad">Cantidad
-            <input id="cantidad" name="cantidad" type="number" min="1" required autocomplete="off">
-        </label>
+            <form class="formulario formulario-panel" method="post" th:action="@{/salidas}">
+                <label for="productoId">Producto
+                    <select id="productoId" name="productoId" required>
+                        <option value="">-- Seleccione un producto --</option>
+                        <option th:each="p : ${productos}"
+                                th:value="${p.id}"
+                                th:text="${p.nombre + ' (Stock: ' + p.stockActual + ')'}"
+                                th:selected="${p.id == productoSeleccionadoId}">
+                        </option>
+                    </select>
+                </label>
 
-        <label for="tipo">Tipo de salida
-            <select id="tipo" name="tipo" required>
-                <option th:each="t : ${tiposMovimiento}"
-                        th:value="${t}"
-                        th:text="${t}">
-                </option>
-            </select>
-        </label>
+                <div class="form-grid form-grid--two">
+                    <label for="cantidad">Cantidad
+                        <input id="cantidad" name="cantidad" type="number" min="1" required autocomplete="off">
+                    </label>
+                    <label for="tipo">Tipo de salida
+                        <select id="tipo" name="tipo" required>
+                            <option th:each="t : ${tiposMovimiento}"
+                                    th:value="${t}"
+                                    th:text="${t}">
+                            </option>
+                        </select>
+                    </label>
+                </div>
 
-        <label for="motivo">Motivo (obligatorio para Baja por otro motivo)
-            <input id="motivo" name="motivo" type="text" maxlength="255"
-                   placeholder="Ej. Botella rota, muestra comercial" autocomplete="off">
-        </label>
+                <label for="motivo">Motivo <span class="label-optional">(obligatorio para Baja por otro motivo)</span>
+                    <input id="motivo" name="motivo" type="text" maxlength="255"
+                           placeholder="Ej. Botella rota, muestra comercial" autocomplete="off">
+                </label>
 
-        <button class="boton" type="submit">Guardar salida</button>
-    </form>
+                <div class="form-actions form-actions--end">
+                    <button class="boton boton-principal" type="submit">Guardar salida <span aria-hidden="true">→</span></button>
+                </div>
+            </form>
+        </section>
+
+        <aside class="workspace-aside">
+            <section class="guide-card guide-card--accent guide-card--amber">
+                <span class="guide-kicker">ANTES DE REGISTRAR</span>
+                <h2>Verifica los datos del movimiento</h2>
+                <ul class="guide-checks">
+                    <li><span>✓</span> Comprueba el producto seleccionado.</li>
+                    <li><span>✓</span> Indica una cantidad válida.</li>
+                    <li><span>✓</span> Elige el tipo de salida correcto.</li>
+                    <li><span>✓</span> Explica el motivo cuando sea necesario.</li>
+                </ul>
+            </section>
+            <section class="guide-card guide-card--soft">
+                <div class="guide-card-icon" aria-hidden="true">i</div>
+                <h3>Control de existencias</h3>
+                <p>La salida se registra contra las existencias disponibles. Revisa el stock indicado junto al nombre del producto.</p>
+            </section>
+        </aside>
+    </div>
 </main>
 </body>
 </html>

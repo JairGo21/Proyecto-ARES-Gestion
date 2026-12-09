@@ -4,76 +4,93 @@
 <body>
 <header th:replace="~{fragmentos :: menu}"></header>
 
-<main class="contenido">
-    <h1>Registrar producto</h1>
-    <p class="nota">El producto se registrará sin mínimo. El administrador podrá definirlo después.</p>
+<main class="contenido contenido-flujo">
+    <header class="page-header">
+        <div class="page-header-copy">
+            <span class="page-eyebrow">CATÁLOGO <span>/</span> PRODUCTOS</span>
+            <h1>Registrar producto</h1>
+            <p class="page-lead">Añade una referencia al catálogo para poder gestionar sus existencias y movimientos.</p>
+        </div>
+        <div class="page-header-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9L12 3Z"/><path d="m3.8 7.7 8.2 4.4 8.2-4.4M12 12.1V21M16.2 5.2 7.8 9.7"/></svg>
+        </div>
+    </header>
 
     <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
 
-    <section class="formulario" th:if="${productoExistente}">
-        <h2>Este código de barras ya está registrado</h2>
-        <p>Producto existente: <strong th:text="${productoExistente.nombre}">Producto</strong>.</p>
-        <p th:text="${productoExistente.codigoBarras}">Código</p>
-        <p th:text="${productoExistente.perecedero} ? 'Perecedero' : 'No perecedero'">Tipo</p>
-        <a class="boton"
-           th:if="${volverA == 'entrada'}"
-           th:href="@{/entradas/nueva(productoId=${productoExistente.id})}">Usar este producto para la entrada</a>
-        <a class="boton" th:unless="${volverA == 'entrada'}" th:href="@{/productos}">Volver al inventario</a>
-    </section>
+    <div class="workspace-grid">
+        <div class="workspace-main">
+            <section class="surface-card conditional-card" th:if="${productoExistente}">
+                <div class="status-banner status-banner--warning"><span class="status-symbol">!</span><div><strong>Este código de barras ya está registrado</strong><p>Revisa el producto existente antes de continuar.</p></div></div>
+                <div class="existing-product">
+                    <span class="existing-product-mark" aria-hidden="true">▦</span>
+                    <div><span class="surface-kicker">PRODUCTO ENCONTRADO</span><h2 th:text="${productoExistente.nombre}">Producto</h2><p class="tenue" th:text="${productoExistente.codigoBarras}">Código</p></div>
+                </div>
+                <div class="detail-chips"><span class="detail-chip" th:text="${productoExistente.perecedero} ? 'Perecedero' : 'No perecedero'">Tipo</span></div>
+                <a class="boton boton-principal" th:if="${volverA == 'entrada'}" th:href="@{/entradas/nueva(productoId=${productoExistente.id})}">Usar este producto para la entrada <span aria-hidden="true">→</span></a>
+                <a class="boton boton-principal" th:unless="${volverA == 'entrada'}" th:href="@{/productos}">Volver al inventario <span aria-hidden="true">→</span></a>
+            </section>
 
-    <section class="formulario" th:if="${mostrarConfirmacion}">
-        <h2>Ya existe un producto con este nombre</h2>
-        <p>Si es el mismo producto, no registres un duplicado. Si es otra presentación, confirma para continuar.</p>
-        <ul>
-            <li th:each="coincidencia : ${coincidencias}">
-                <strong th:text="${coincidencia.nombre}">Producto</strong>
-                <span th:text="${coincidencia.codigoBarras} ?: 'Sin código de barras'">Código</span>
-                <span th:text="${coincidencia.perecedero} ? 'Perecedero' : 'No perecedero'">Tipo</span>
-                <a th:if="${volverA == 'entrada'}"
-                   th:href="@{/entradas/nueva(productoId=${coincidencia.id})}">Sí, es este; usarlo</a>
-                <a th:unless="${volverA == 'entrada'}" th:href="@{/productos}">Sí, es este; terminar</a>
-            </li>
-        </ul>
-        <form method="post" th:action="@{/productos}">
-            <input type="hidden" name="nombre" th:value="${nombre}">
-            <input type="hidden" name="codigoBarras" th:value="${codigoBarras}">
-            <input type="hidden" name="perecedero" th:value="${perecedero}">
-            <input type="hidden" name="confirmarOtraPresentacion" value="true">
-            <input type="hidden" name="volverA" th:value="${volverA}">
-            <button class="boton" type="submit">Confirmar otra presentación</button>
-        </form>
-    </section>
+            <section class="surface-card conditional-card" th:if="${mostrarConfirmacion}">
+                <div class="status-banner status-banner--warning"><span class="status-symbol">!</span><div><strong>Ya existe un producto con este nombre</strong><p>Verifica que se trate de otra presentación antes de confirmar.</p></div></div>
+                <p class="section-description">Si es el mismo producto, no registres un duplicado. Si es otra presentación, confirma para continuar.</p>
+                <ul class="match-list">
+                    <li th:each="coincidencia : ${coincidencias}">
+                        <div class="match-main"><strong th:text="${coincidencia.nombre}">Producto</strong><span class="tenue" th:text="${coincidencia.codigoBarras} ?: 'Sin código de barras'">Código</span><span class="detail-chip" th:text="${coincidencia.perecedero} ? 'Perecedero' : 'No perecedero'">Tipo</span></div>
+                        <a class="accion-tabla" th:if="${volverA == 'entrada'}" th:href="@{/entradas/nueva(productoId=${coincidencia.id})}">Sí, es este; usarlo</a>
+                        <a class="accion-tabla" th:unless="${volverA == 'entrada'}" th:href="@{/productos}">Sí, es este; terminar</a>
+                    </li>
+                </ul>
+                <form method="post" th:action="@{/productos}" class="confirmation-actions">
+                    <input type="hidden" name="nombre" th:value="${nombre}">
+                    <input type="hidden" name="codigoBarras" th:value="${codigoBarras}">
+                    <input type="hidden" name="perecedero" th:value="${perecedero}">
+                    <input type="hidden" name="confirmarOtraPresentacion" value="true">
+                    <input type="hidden" name="volverA" th:value="${volverA}">
+                    <button class="boton boton-principal" type="submit">Confirmar otra presentación</button>
+                </form>
+            </section>
 
-    <form class="formulario" method="post" th:action="@{/productos}"
-          th:unless="${productoExistente or mostrarConfirmacion}">
-        <input type="hidden" name="volverA" th:value="${volverA}">
+            <section class="surface-card" th:unless="${productoExistente or mostrarConfirmacion}">
+                <div class="surface-heading">
+                    <span class="surface-index">01</span>
+                    <div><span class="surface-kicker">INFORMACIÓN DEL CATÁLOGO</span><h2>Datos del producto</h2><p>Los campos identifican el producto dentro del inventario.</p></div>
+                </div>
+                <form class="formulario formulario-panel" method="post" th:action="@{/productos}">
+                    <input type="hidden" name="volverA" th:value="${volverA}">
+                    <label for="nombre">Nombre
+                        <input id="nombre" name="nombre" type="text" maxlength="120" required th:value="${nombre}" autocomplete="off">
+                    </label>
+                    <label for="codigoBarras">Código de barras <span class="label-optional">(opcional)</span>
+                        <input id="codigoBarras" name="codigoBarras" type="text" maxlength="64" th:value="${codigoBarras}" autocomplete="off">
+                    </label>
+                    <fieldset class="choice-fieldset">
+                        <legend>¿Es perecedero?</legend>
+                        <label class="choice-option"><input type="radio" name="perecedero" value="true" required th:checked="${perecedero == true}"><span><strong>Sí, es perecedero</strong><small>Requiere control de fecha de vencimiento.</small></span></label>
+                        <label class="choice-option"><input type="radio" name="perecedero" value="false" required th:checked="${perecedero == false}"><span><strong>No es perecedero</strong><small>No necesita fecha de vencimiento por lote.</small></span></label>
+                    </fieldset>
+                    <div class="form-actions form-actions--end"><button class="boton boton-principal" type="submit">Guardar producto <span aria-hidden="true">→</span></button></div>
+                </form>
+            </section>
+        </div>
 
-        <label for="nombre">Nombre
-            <input id="nombre" name="nombre" type="text" maxlength="120" required
-                   th:value="${nombre}" autocomplete="off">
-        </label>
-
-        <label for="codigoBarras">Código de barras (opcional)
-            <input id="codigoBarras" name="codigoBarras" type="text" maxlength="64"
-                   th:value="${codigoBarras}" autocomplete="off">
-        </label>
-
-        <fieldset>
-            <legend>¿Es perecedero?</legend>
-            <label>
-                <input type="radio" name="perecedero" value="true" required
-                       th:checked="${perecedero == true}">
-                Sí
-            </label>
-            <label>
-                <input type="radio" name="perecedero" value="false" required
-                       th:checked="${perecedero == false}">
-                No
-            </label>
-        </fieldset>
-
-        <button class="boton" type="submit">Guardar producto</button>
-    </form>
+        <aside class="workspace-aside" th:unless="${productoExistente or mostrarConfirmacion}">
+            <section class="guide-card guide-card--accent">
+                <span class="guide-kicker">CATÁLOGO DE PRODUCTOS</span>
+                <h2>Una ficha clara evita registros duplicados</h2>
+                <ul class="guide-checks">
+                    <li><span>✓</span> Usa un nombre fácil de reconocer.</li>
+                    <li><span>✓</span> El código de barras es opcional.</li>
+                    <li><span>✓</span> Define correctamente si es perecedero.</li>
+                </ul>
+            </section>
+            <section class="guide-card guide-card--soft">
+                <div class="guide-card-icon" aria-hidden="true">i</div>
+                <h3>¿Qué pasa después?</h3>
+                <p>El producto se registra sin cantidad mínima. El administrador podrá establecerla posteriormente desde el inventario.</p>
+            </section>
+        </aside>
+    </div>
 </main>
 </body>
 </html>

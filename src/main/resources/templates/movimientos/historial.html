@@ -9,17 +9,21 @@
     <p class="mensaje-exito" role="status" th:if="${mensajeExito}" th:text="${mensajeExito}"></p>
     <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
 
-    <form class="sesion" method="get" th:action="@{/movimientos}">
-        <label for="productoId">Producto</label>
-        <select id="productoId" name="productoId" onchange="this.form.submit()">
-            <option value="">Selecciona un producto…</option>
-            <option th:each="p : ${productos}"
-                    th:value="${p.id}"
-                    th:text="${p.nombre}"
-                    th:selected="${productoId != null and p.id == productoId}">Leche entera 1 L</option>
-        </select>
-        <label for="fecha">Fecha</label>
-        <input id="fecha" name="fecha" type="date" th:value="${fecha}" onchange="this.form.submit()">
+    <form class="formulario filtros-historial" method="get" th:action="@{/movimientos}">
+        <div class="campo-filtro">
+            <label for="productoId">Producto</label>
+            <select id="productoId" name="productoId" onchange="this.form.submit()">
+                <option value="">Selecciona un producto…</option>
+                <option th:each="p : ${productos}"
+                        th:value="${p.id}"
+                        th:text="${p.nombre}"
+                        th:selected="${productoId != null and p.id == productoId}">Leche entera 1 L</option>
+            </select>
+        </div>
+        <div class="campo-filtro">
+            <label for="fecha">Fecha</label>
+            <input id="fecha" name="fecha" type="date" th:value="${fecha}" onchange="this.form.submit()">
+        </div>
         <a th:if="${fecha != null}" th:href="@{/movimientos(productoId=${productoId})}">Quitar fecha</a>
         <noscript><button type="submit">Ver</button></noscript>
     </form>
@@ -32,7 +36,8 @@
            th:text="${fecha != null} ? 'Este producto no tiene movimientos en la fecha elegida.' : 'Este producto todavía no tiene movimientos.'">
             Este producto todavía no tiene movimientos.</p>
 
-        <table class="tabla" th:unless="${#lists.isEmpty(movimientos)}">
+        <div class="tabla-scroll" th:unless="${#lists.isEmpty(movimientos)}">
+        <table class="tabla">
             <thead>
             <tr>
                 <th>Fecha</th>
@@ -75,6 +80,7 @@
             </tr>
             </tbody>
         </table>
+        </div>
 
         <p><a class="boton" th:href="@{/entradas/nueva(productoId=${producto.id})}">Registrar otra entrada</a></p>
     </th:block>

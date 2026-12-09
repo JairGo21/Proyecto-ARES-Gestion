@@ -12,7 +12,8 @@
 
     <p th:if="${#lists.isEmpty(productos)}">No hay productos registrados.</p>
 
-    <table class="tabla" th:unless="${#lists.isEmpty(productos)}">
+    <div class="tabla-scroll" th:unless="${#lists.isEmpty(productos)}">
+    <table class="tabla">
         <thead>
         <tr>
             <th>Producto</th>
@@ -47,6 +48,7 @@
         </tr>
         </tbody>
     </table>
+    </div>
 </main>
 </body>
 </html>

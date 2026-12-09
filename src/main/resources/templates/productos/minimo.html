@@ -4,74 +4,68 @@
 <body>
 <header th:replace="~{fragmentos :: menu}"></header>
 
-<main class="contenido">
-    <h1 th:text="${producto.cantidadMinima == null} ? 'Definir cantidad mínima' : 'Editar cantidad mínima'">Definir cantidad mínima</h1>
-    <p class="nota">Establece el nivel mínimo de inventario para generar alertas y sugeridos de compra.</p>
+<main class="contenido contenido-flujo">
+    <header class="page-header">
+        <div class="page-header-copy">
+            <span class="page-eyebrow">INVENTARIO <span>/</span> CONFIGURACIÓN DE STOCK</span>
+            <h1 th:text="${producto.cantidadMinima == null} ? 'Definir cantidad mínima' : 'Editar cantidad mínima'">Definir cantidad mínima</h1>
+            <p class="page-lead">Establece el nivel de inventario que se utilizará para generar alertas y sugeridos de compra.</p>
+        </div>
+        <div class="page-header-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 19h16M6 16V9m6 7V5m6 11v-4"/><path d="M4 5h3"/></svg>
+        </div>
+    </header>
 
     <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
 
-    <section class="ficha-producto">
-        <div class="ficha-cabecera">
-            <h2 th:text="${producto.nombre}">Producto</h2>
-            <span class="etiqueta neutro" th:text="${producto.perecedero} ? 'Perecedero' : 'No perecedero'">Perecedero</span>
-        </div>
+    <div class="workspace-grid workspace-grid--balanced">
+        <section class="workspace-main">
+            <section class="surface-card product-metric-card">
+                <div class="product-metric-top"><span class="surface-kicker">PRODUCTO SELECCIONADO</span><span class="detail-chip" th:text="${producto.perecedero} ? 'Perecedero' : 'No perecedero'">Perecedero</span></div>
+                <h2 th:text="${producto.nombre}">Producto</h2>
+                <div class="metric-grid">
+                    <div class="metric-tile"><span>Stock actual</span><strong th:text="${producto.stockActual} + ' unidades'">0 unidades</strong><small>stock disponible</small></div>
+                    <div class="metric-tile"><span>Cantidad mínima actual</span><strong th:classappend="${producto.cantidadMinima == null} ? 'tenue'" th:text="${producto.cantidadMinima != null} ? ${producto.cantidadMinima} + ' unidades' : 'Sin mínimo'">Sin mínimo</strong><small th:text="${producto.cantidadMinima != null} ? 'nivel configurado' : 'pendiente de configurar'">pendiente de configurar</small></div>
+                    <div class="metric-tile" th:unless="${sinConsumoReciente}"><span>Consumo reciente</span><strong th:text="${consumoReciente} + ' unidades vendidas'">0 unidades vendidas</strong><small>últimos 30 días</small></div>
+                </div>
+                <p class="metric-footnote" th:if="${sinConsumoReciente}">Este producto aún no tiene consumo reciente registrado; no es posible comparar el nuevo mínimo con las ventas.</p>
+            </section>
 
-        <dl class="ficha-datos">
-            <div class="ficha-fila">
-                <dt>Stock actual</dt>
-                <dd th:text="${producto.stockActual} + ' unidades'">0 unidades</dd>
-            </div>
-            <div class="ficha-fila">
-                <dt>Cantidad mínima actual</dt>
-                <dd th:classappend="${producto.cantidadMinima == null} ? 'tenue'"
-                    th:text="${producto.cantidadMinima != null} ? ${producto.cantidadMinima} + ' unidades' : 'Sin mínimo'">Sin mínimo</dd>
-            </div>
-            <div class="ficha-fila" th:unless="${sinConsumoReciente}">
-                <dt>Consumo reciente (últimos 30 días)</dt>
-                <dd th:text="${consumoReciente} + ' unidades vendidas'">0 unidades vendidas</dd>
-            </div>
-        </dl>
+            <section class="surface-card surface-card--form" th:unless="${mostrarAdvertenciaSobrecompra}">
+                <div class="surface-heading"><span class="surface-index">01</span><div><span class="surface-kicker">NIVEL DE REPOSICIÓN</span><h2>Nueva cantidad mínima</h2><p>Indica el umbral a partir del cual el producto requiere atención.</p></div></div>
+                <form class="formulario formulario-panel" method="post" th:action="@{/productos/{id}/minimo(id=${producto.id})}">
+                    <label for="cantidadMinima">Nueva cantidad mínima
+                        <input id="cantidadMinima" name="cantidadMinima" type="text" inputmode="numeric" autocomplete="off" required th:value="${cantidadMinima}">
+                    </label>
+                    <div class="form-actions"><button class="boton boton-principal" type="submit">Guardar cantidad mínima</button><a class="boton-secundario" th:href="@{/productos}">Cancelar</a></div>
+                </form>
+            </section>
 
-        <p class="ficha-nota" th:if="${sinConsumoReciente}">
-            Este producto aún no tiene consumo reciente registrado; no es posible comparar el nuevo mínimo con las ventas.
-        </p>
-    </section>
+            <section class="surface-card warning-workflow" th:if="${mostrarAdvertenciaSobrecompra}">
+                <div class="status-banner status-banner--warning"><span class="status-symbol">!</span><div><strong>Advertencia de posible sobrecompra</strong><p>El mínimo propuesto es muy superior al consumo reciente.</p></div></div>
+                <p>La cantidad mínima ingresada (<strong th:text="${cantidadMinima}">0</strong> unidades) es muy superior al consumo reciente de los últimos 30 días (<strong th:text="${consumoReciente}">0</strong> unidades).</p>
+                <p class="section-description">¿Deseas confirmar este mínimo de todas formas o prefieres corregir el valor?</p>
+                <div class="form-actions">
+                    <form method="post" th:action="@{/productos/{id}/minimo(id=${producto.id})}"><input type="hidden" name="cantidadMinima" th:value="${cantidadMinima}"><input type="hidden" name="confirmarAdvertencia" value="true"><button class="boton boton-principal" type="submit">Confirmar y guardar mínimo</button></form>
+                    <a class="boton-secundario" th:href="@{/productos/{id}/minimo(id=${producto.id})}">Corregir valor</a>
+                </div>
+            </section>
+        </section>
 
-    <section class="panel-aviso" th:if="${mostrarAdvertenciaSobrecompra}">
-        <h2>Advertencia de posible sobrecompra</h2>
-        <p>
-            La cantidad mínima ingresada (<strong th:text="${cantidadMinima}">0</strong> unidades)
-            es muy superior al consumo reciente de los últimos 30 días
-            (<strong th:text="${consumoReciente}">0</strong> unidades).
-        </p>
-        <p class="nota">
-            ¿Deseas confirmar este mínimo de todas formas o prefieres corregir el valor?
-        </p>
-
-        <div class="grupo-botones">
-            <form method="post" th:action="@{/productos/{id}/minimo(id=${producto.id})}">
-                <input type="hidden" name="cantidadMinima" th:value="${cantidadMinima}">
-                <input type="hidden" name="confirmarAdvertencia" value="true">
-                <button class="boton" type="submit">Confirmar y guardar mínimo</button>
-            </form>
-
-            <a class="boton-secundario" th:href="@{/productos/{id}/minimo(id=${producto.id})}">Corregir valor</a>
-        </div>
-    </section>
-
-    <form class="formulario" method="post"
-          th:action="@{/productos/{id}/minimo(id=${producto.id})}"
-          th:unless="${mostrarAdvertenciaSobrecompra}">
-        <label for="cantidadMinima">Nueva cantidad mínima
-            <input id="cantidadMinima" name="cantidadMinima" type="text" inputmode="numeric"
-                   autocomplete="off" required th:value="${cantidadMinima}">
-        </label>
-
-        <div class="grupo-botones">
-            <button class="boton" type="submit">Guardar cantidad mínima</button>
-            <a class="boton-secundario" th:href="@{/productos}">Cancelar</a>
-        </div>
-    </form>
+        <aside class="workspace-aside">
+            <section class="guide-card guide-card--accent">
+                <span class="guide-kicker">CONTROL DE INVENTARIO</span>
+                <h2>¿Para qué sirve el mínimo?</h2>
+                <p>El nivel mínimo ayuda a identificar productos que necesitan reposición y alimenta las propuestas de compra.</p>
+                <div class="threshold-visual"><span class="threshold-line"></span><div><small>NIVEL DE REFERENCIA</small><strong>Stock mínimo</strong></div></div>
+            </section>
+            <section class="guide-card guide-card--soft">
+                <div class="guide-card-icon" aria-hidden="true">i</div>
+                <h3>Ten en cuenta el consumo</h3>
+                <p>Utiliza el comportamiento reciente como referencia. Si el valor propuesto es muy alto, ARES solicitará confirmación antes de guardarlo.</p>
+            </section>
+        </aside>
+    </div>
 </main>
 </body>
 </html>

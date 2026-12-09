@@ -4,42 +4,17 @@
 <body>
 <header th:replace="~{fragmentos :: menu}"></header>
 
-<main class="contenido">
-    <h1>Pedidos confirmados</h1>
-    <p class="nota">CU-02 · Pedidos guardados en estado PENDIENTE_RECEPCION, del más reciente al más antiguo.</p>
+<main class="contenido contenido-flujo">
+    <header class="page-header"><div class="page-header-copy"><span class="page-eyebrow">PLANEACIÓN <span>/</span> HISTORIAL DE PEDIDOS</span><h1>Pedidos confirmados</h1><p class="page-lead">Consulta las propuestas guardadas y revisa el detalle de cada pedido.</p></div><div class="page-header-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg></div></header>
     <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
 
-    <p class="cu02-vacio" th:if="${#lists.isEmpty(pedidos)}">
-        Todavía no hay pedidos confirmados.
-        <a th:href="@{/sugeridos}">Generar el sugerido de compra</a>.
-    </p>
+    <section class="empty-state" th:if="${#lists.isEmpty(pedidos)}"><div class="empty-state-icon">▤</div><h2>Aún no hay pedidos confirmados</h2><p>Cuando se confirme una propuesta de compra, aparecerá aquí.</p><a class="boton boton-principal" th:href="@{/sugeridos}">Ir al sugerido de compra</a></section>
 
-    <table class="tabla" th:unless="${#lists.isEmpty(pedidos)}">
-        <thead>
-        <tr>
-            <th>Pedido</th>
-            <th>Fecha</th>
-            <th>Confirmado por</th>
-            <th class="num">Productos</th>
-            <th>Estado</th>
-            <th>Acciones</th>
-        </tr>
-        </thead>
-        <tbody>
-        <tr th:each="p : ${pedidos}">
-            <td th:text="'#' + ${p.id}">#1</td>
-            <td th:text="${#temporals.format(p.fecha, 'dd/MM/yyyy HH:mm')}">01/01/2026 10:00</td>
-            <td th:text="${p.usuario.nombre}">Freddy Herrera</td>
-            <td class="num" th:text="${#lists.size(p.items)}">3</td>
-            <td><span class="etiqueta aviso" th:text="${p.estado}">PENDIENTE_RECEPCION</span></td>
-            <td>
-                <a class="accion-tabla" th:href="@{/sugeridos/pedidos/{id}(id=${p.id})}">Ver detalle</a>
-            </td>
-        </tr>
-        </tbody>
-    </table>
-
-    <p><a th:href="@{/sugeridos}">Volver al sugerido de compra</a></p>
+    <section class="surface-card table-workspace" th:unless="${#lists.isEmpty(pedidos)}">
+        <div class="table-workspace-heading"><div><span class="surface-kicker">REGISTROS</span><h2>Historial de pedidos</h2><p>Ordenados del más reciente al más antiguo.</p></div><span class="table-heading-mark">▤</span></div>
+        <div class="tabla-scroll"><table class="tabla tabla-workspace"><thead><tr><th>Pedido</th><th>Fecha</th><th>Confirmado por</th><th class="num">Productos</th><th>Estado</th><th>Acciones</th></tr></thead><tbody><tr th:each="p : ${pedidos}"><td><strong class="cell-mono" th:text="'#' + ${p.id}">#1</strong></td><td th:text="${#temporals.format(p.fecha, 'dd/MM/yyyy HH:mm')}">01/01/2026 10:00</td><td th:text="${p.usuario.nombre}">Freddy Herrera</td><td class="num" th:text="${#lists.size(p.items)}">3</td><td><span class="etiqueta aviso" th:text="${p.estado}">PENDIENTE_RECEPCION</span></td><td><a class="accion-tabla" th:href="@{/sugeridos/pedidos/{id}(id=${p.id})}">Ver detalle <span aria-hidden="true">→</span></a></td></tr></tbody></table></div>
+    </section>
+    <div class="page-bottom-link"><a class="inline-action" th:href="@{/sugeridos}">Volver al sugerido de compra <span aria-hidden="true">→</span></a></div>
 </main>
 </body>
 </html>
