@@ -3,9 +3,6 @@
   Partes comunes de todas las páginas. Cada página las incluye así:
     <head th:replace="~{fragmentos :: cabecera('Título')}"></head>
     <header th:replace="~{fragmentos :: menu}"></header>
-  Los enlaces de CU-07, CU-03 y CU-04 ya están puestos: así nadie edita estas
-  líneas en su rama y se evitan conflictos al integrar. Dan 404 hasta que el
-  caso de uso correspondiente exista.
 -->
 <html xmlns:th="http://www.thymeleaf.org" lang="es">
 <head th:fragment="cabecera(titulo)">
@@ -16,17 +13,63 @@
 </head>
 <body>
 <header th:fragment="menu" class="barra">
-    <a class="marca" th:href="@{/}">Ares</a>
-    <nav class="menu">
-        <a th:href="@{/productos}">Inventario</a>
-        <a th:href="@{/vencimientos}">Próximos a vencer</a>
-        <a th:href="@{/productos/nuevo}">Nuevo producto</a>
-        <a th:href="@{/movimientos}">Historial</a>
-        <a th:href="@{/ventas/historial}">Ventas por producto</a>
-        <a th:href="@{/sugeridos}">Sugerido de compra</a>
-        <a class="accion" th:href="@{/entradas/nueva}">Registrar entrada</a>
-        <a class="accion" th:href="@{/salidas/nueva}">Registrar salida</a>
+    <div class="barra-cabecera">
+        <a class="marca" th:href="@{/}" title="Ares, ir al inventario">
+            <span class="marca-logo" aria-hidden="true">A</span>
+            <span class="marca-texto">Ares</span>
+        </a>
+        <button type="button" class="barra-boton" aria-controls="menu-principal"
+                aria-expanded="true" aria-label="Contraer menú" title="Contraer menú">
+            <svg class="icono-colapsar" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            <svg class="icono-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+            <span class="boton-menu-texto">Menú</span>
+        </button>
+    </div>
+
+    <nav class="menu" id="menu-principal" aria-label="Navegación principal">
+        <p class="menu-titulo">Operación</p>
+        <a th:href="@{/entradas/nueva}" title="Registrar entrada">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+            <span class="menu-texto">Registrar entrada</span>
+        </a>
+        <a th:href="@{/salidas/nueva}" title="Registrar salida">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>
+            <span class="menu-texto">Registrar salida</span>
+        </a>
+        <a th:href="@{/productos/nuevo}" title="Nuevo producto">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span class="menu-texto">Nuevo producto</span>
+        </a>
+
+        <p class="menu-titulo">Consulta</p>
+        <a th:href="@{/productos}" title="Inventario">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 8-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>
+            <span class="menu-texto">Inventario</span>
+        </a>
+        <a th:href="@{/vencimientos}" title="Próximos a vencer">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 13v4M12 13h3"/></svg>
+            <span class="menu-texto">Próximos a vencer</span>
+        </a>
+        <a th:href="@{/movimientos}" title="Historial de movimientos">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span class="menu-texto">Historial</span>
+        </a>
+        <a th:href="@{/ventas/historial}" title="Ventas por producto">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>
+            <span class="menu-texto">Ventas por producto</span>
+        </a>
+
+        <p class="menu-titulo">Planeación</p>
+        <a th:href="@{/sugeridos}" title="Sugerido de compra">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h15l-2 9H8L6 3H3"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg>
+            <span class="menu-texto">Sugerido de compra</span>
+        </a>
+        <a th:href="@{/ventas/temporadas}" title="Temporadas altas">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            <span class="menu-texto">Temporadas altas</span>
+        </a>
     </nav>
+
     <form class="sesion" method="post" th:action="@{/sesion/usuario}">
         <label for="usuarioId">Usuario</label>
         <select id="usuarioId" name="usuarioId" onchange="this.form.submit()">
@@ -37,16 +80,58 @@
         </select>
         <noscript><button type="submit">Cambiar</button></noscript>
     </form>
+
     <script>
-        document.querySelectorAll('.menu a').forEach(function (enlace) {
-            if (enlace.pathname === window.location.pathname) {
-                enlace.setAttribute('aria-current', 'page');
+        // Marca el enlace correspondiente a la ruta actual, también en subrutas.
+        var rutaActual = window.location.pathname;
+        var enlacesMenu = Array.from(document.querySelectorAll('.menu a'));
+        var enlaceActivo = null;
+        enlacesMenu.forEach(function (enlace) {
+            var rutaEnlace = new URL(enlace.href, window.location.origin).pathname;
+            var coincide = rutaActual === rutaEnlace ||
+                (rutaEnlace !== '/' && rutaActual.indexOf(rutaEnlace + '/') === 0);
+            if (coincide && (!enlaceActivo || rutaEnlace.length > enlaceActivo.ruta.length)) {
+                enlaceActivo = { elemento: enlace, ruta: rutaEnlace };
             }
         });
+        if (enlaceActivo) {
+            enlaceActivo.elemento.setAttribute('aria-current', 'page');
+        }
 
-        // Evita el doble envío: con dos clics seguidos el navegador manda dos veces el
-        // mismo formulario y se registraba el producto por duplicado. El botón se
-        // desactiva después de que el envío ya salió (setTimeout de 0).
+        // Sidebar: se contrae en escritorio y se despliega como menú en móvil.
+        var cabecera = document.querySelector('header.barra');
+        var botonMenu = cabecera.querySelector('.barra-boton');
+        var consultaMovil = window.matchMedia('(max-width: 860px)');
+
+        function actualizarBotonMenu() {
+            var expandido = consultaMovil.matches
+                ? cabecera.classList.contains('abierto')
+                : !document.body.classList.contains('barra-colapsada');
+            botonMenu.setAttribute('aria-expanded', String(expandido));
+            var etiqueta = consultaMovil.matches
+                ? (expandido ? 'Cerrar menú' : 'Abrir menú')
+                : (expandido ? 'Contraer menú' : 'Expandir menú');
+            botonMenu.setAttribute('aria-label', etiqueta);
+            botonMenu.setAttribute('title', etiqueta);
+        }
+
+        botonMenu.addEventListener('click', function () {
+            if (consultaMovil.matches) {
+                cabecera.classList.toggle('abierto');
+            } else {
+                document.body.classList.toggle('barra-colapsada');
+            }
+            actualizarBotonMenu();
+        });
+
+        consultaMovil.addEventListener('change', function () {
+            cabecera.classList.remove('abierto');
+            document.body.classList.remove('barra-colapsada');
+            actualizarBotonMenu();
+        });
+        actualizarBotonMenu();
+
+        // Evita el doble envío: el formulario conserva su comportamiento original.
         document.querySelectorAll('form[method="post"]').forEach(function (formulario) {
             formulario.addEventListener('submit', function () {
                 window.setTimeout(function () {
