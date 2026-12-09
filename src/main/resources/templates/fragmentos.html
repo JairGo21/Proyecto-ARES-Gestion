@@ -14,7 +14,7 @@
 <body>
 <header th:fragment="menu" class="barra">
     <div class="barra-cabecera">
-        <a class="marca" th:href="@{/}" title="Ares, ir al inventario">
+        <a class="marca" th:href="@{/}" title="Ares, ir al inicio">
             <span class="marca-logo" aria-hidden="true">A</span>
             <span class="marca-texto">Ares</span>
         </a>
@@ -27,6 +27,11 @@
     </div>
 
     <nav class="menu" id="menu-principal" aria-label="Navegación principal">
+        <p class="menu-titulo">General</p>
+        <a th:href="@{/}" title="Centro de operaciones">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>
+            <span class="menu-texto">Inicio</span>
+        </a>
         <p class="menu-titulo">Operación</p>
         <a th:href="@{/entradas/nueva}" title="Registrar entrada">
             <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
@@ -71,14 +76,32 @@
     </nav>
 
     <form class="sesion" method="post" th:action="@{/sesion/usuario}">
-        <label for="usuarioId">Usuario</label>
-        <select id="usuarioId" name="usuarioId" onchange="this.form.submit()">
-            <option th:each="u : ${usuarios}"
-                    th:value="${u.id}"
-                    th:text="${u.nombre + ' · ' + u.rol}"
-                    th:selected="${usuarioActual != null and u.id == usuarioActual.id}">Usuario</option>
-        </select>
-        <noscript><button type="submit">Cambiar</button></noscript>
+        <div class="sesion-cabecera">
+            <span class="sesion-avatar" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+            </span>
+            <span class="sesion-cabecera-texto">
+                <span class="sesion-eyebrow">Sesión activa</span>
+                <span class="sesion-titulo">Perfil de trabajo</span>
+            </span>
+        </div>
+        <label for="usuarioId">Cambiar usuario</label>
+        <div class="sesion-control">
+            <select id="usuarioId" name="usuarioId" aria-label="Cambiar usuario"
+                    title="Cambiar usuario" onchange="this.form.submit()">
+                <option th:each="u : ${usuarios}"
+                        th:value="${u.id}"
+                        th:text="${u.nombre + ' · ' + u.rol}"
+                        th:selected="${usuarioActual != null and u.id == usuarioActual.id}">Usuario</option>
+            </select>
+            <span class="sesion-control-flecha" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
+            </span>
+            <span class="sesion-control-visual" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+            </span>
+        </div>
+        <noscript><button type="submit">Cambiar usuario</button></noscript>
     </form>
 
     <script>

@@ -27,6 +27,23 @@ public class MovimientoRepositoryJpa implements MovimientoRepository {
     }
 
     @Override
+    public List<MovimientoInventario> listarRecientes(int limite) {
+        if (limite <= 0) {
+            return List.of();
+        }
+        return em.createQuery(
+                        "select m from MovimientoInventario m "
+                                + "join fetch m.lote l join fetch l.producto "
+                                + "join fetch m.usuario left join fetch m.usuarioAnulacion "
+                                + "order by m.fecha desc, m.id desc",
+                        MovimientoInventario.class)
+                .setMaxResults(limite)
+                .getResultList();
+    }
+
+
+
+    @Override
     public List<MovimientoInventario> listarPorProducto(Long productoId) {
         return em.createQuery(
                         "select m from MovimientoInventario m join fetch m.lote l join fetch m.usuario "

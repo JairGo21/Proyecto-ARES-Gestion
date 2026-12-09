@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head th:replace="~{fragmentos :: cabecera('Centro de operaciones')}"></head>
+<body>
+<header th:replace="~{fragmentos :: menu}"></header>
+
+<main class="contenido contenido-flujo dashboard-operativo">
+    <section class="ops-welcome">
+        <div class="ops-welcome-copy">
+            <span class="page-eyebrow">ARES <span>/</span> VISIÓN GENERAL</span>
+            <h1>Centro de operaciones</h1>
+            <p>Una lectura rápida de lo que necesita atención y de la actividad reciente del inventario.</p>
+        </div>
+        <div class="ops-date">
+            <span>FECHA DE CONSULTA</span>
+            <strong th:text="${#temporals.format(fechaHoy, 'dd/MM/yyyy')}">08/12/2026</strong>
+            <small>Información actual del inventario</small>
+        </div>
+    </section>
+
+    <section class="ops-overview" aria-label="Resumen general del inventario">
+        <div class="ops-overview-heading">
+            <div><span class="ops-kicker">LECTURA DEL INVENTARIO</span><h2>Estado general</h2></div>
+            <a th:href="@{/productos}">Consultar inventario <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="ops-metrics">
+            <div class="ops-metric ops-metric--total"><span>Productos activos</span><strong th:text="${resumen.totalProductos}">128</strong><small>Registros disponibles</small></div>
+            <div class="ops-metric ops-metric--danger"><span>Agotados</span><strong th:text="${resumen.totalProductosAgotados}">03</strong><small>Sin existencias</small></div>
+            <div class="ops-metric ops-metric--warning"><span>Bajo mínimo</span><strong th:text="${resumen.totalProductosBajoMinimo}">07</strong><small>Con stock positivo</small></div>
+            <div class="ops-metric ops-metric--expiry"><span>Lotes en seguimiento</span><strong th:text="${puedeConsultarVencimientos ? totalLotesSeguimiento : '—'}">05</strong><small th:text="${puedeConsultarVencimientos ? 'Dentro del plazo de aviso' : 'Consulta según permisos'}">Dentro del plazo de aviso</small></div>
+        </div>
+    </section>
+
+    <div class="ops-workspace">
+        <div class="ops-main-column">
+            <section class="ops-panel ops-priorities">
+                <div class="ops-panel-heading">
+                    <div><span class="surface-kicker">01 / ATENCIÓN</span><h2>Prioridades del inventario</h2><p>Productos que requieren revisión antes de continuar con la operación.</p></div>
+                    <span class="ops-heading-glyph" aria-hidden="true">!</span>
+                </div>
+                <div class="ops-priority-grid">
+                    <section class="ops-priority-group ops-priority-group--danger">
+                        <div class="ops-subheading"><span class="ops-status-dot ops-status-dot--danger"></span><h3>Sin existencias</h3><strong th:text="${resumen.totalProductosAgotados}">0</strong></div>
+                        <ul class="ops-product-list" th:if="${!#lists.isEmpty(resumen.productosAgotados)}">
+                            <li th:each="p : ${resumen.productosAgotados}"><div><strong th:text="${p.nombre}">Producto</strong><small>Requiere reposición</small></div><span class="ops-stock ops-stock--danger">0 uds.</span></li>
+                        </ul>
+                        <p class="ops-empty-inline" th:if="${#lists.isEmpty(resumen.productosAgotados)}">No hay productos agotados.</p>
+                    </section>
+                    <section class="ops-priority-group ops-priority-group--warning">
+                        <div class="ops-subheading"><span class="ops-status-dot ops-status-dot--warning"></span><h3>Bajo mínimo</h3><strong th:text="${resumen.totalProductosBajoMinimo}">0</strong></div>
+                        <ul class="ops-product-list" th:if="${!#lists.isEmpty(resumen.productosBajoMinimo)}">
+                            <li th:each="p : ${resumen.productosBajoMinimo}"><div><strong th:text="${p.nombre}">Producto</strong><small th:text="${'Mínimo: ' + p.cantidadMinima}">Mínimo: 10</small></div><span class="ops-stock ops-stock--warning" th:text="${p.stockActual + ' uds.'}">4 uds.</span></li>
+                        </ul>
+                        <p class="ops-empty-inline" th:if="${#lists.isEmpty(resumen.productosBajoMinimo)}">No hay productos bajo el mínimo.</p>
+                    </section>
+                </div>
+                <div class="ops-panel-footer"><span>Se muestran hasta cinco productos por grupo.</span><a th:href="@{/productos}">Ir al inventario <span aria-hidden="true">→</span></a></div>
+            </section>
+
+            <section class="ops-panel ops-activity">
+                <div class="ops-panel-heading">
+                    <div><span class="surface-kicker">02 / TRAZABILIDAD</span><h2>Actividad reciente</h2><p>Últimos movimientos registrados en el inventario.</p></div>
+                    <span class="ops-heading-glyph ops-heading-glyph--quiet" aria-hidden="true">↻</span>
+                </div>
+                <ol class="ops-timeline" th:if="${!#lists.isEmpty(actividadReciente)}">
+                    <li th:each="a : ${actividadReciente}" th:classappend="${a.anulado} ? 'ops-timeline-item--void' : ''">
+                        <span class="ops-timeline-mark" th:classappend="' ops-timeline-mark--' + ${a.claseTipo}" aria-hidden="true"></span>
+                        <div class="ops-timeline-content"><div class="ops-timeline-title"><strong th:text="${a.producto}">Producto</strong><span class="ops-activity-kind" th:classappend="' ops-activity-kind--' + ${a.claseTipo}" th:text="${a.tipo}">Entrada</span></div><small th:text="${#temporals.format(a.fecha, 'dd/MM/yyyy · HH:mm')}">08/12/2026 · 14:30</small></div>
+                        <div class="ops-timeline-quantity"><strong th:text="${a.cantidad}">12</strong><span>unid.</span><em th:if="${a.anulado}">Anulado</em></div>
+                    </li>
+                </ol>
+                <div class="ops-empty-state" th:if="${#lists.isEmpty(actividadReciente)}"><span aria-hidden="true">↻</span><strong>Aún no hay movimientos</strong><p>Cuando se registren entradas o salidas, aparecerán aquí.</p></div>
+                <div class="ops-panel-footer"><span>Se muestran los seis movimientos más recientes.</span><a th:href="@{/movimientos}">Consultar historial <span aria-hidden="true">→</span></a></div>
+            </section>
+        </div>
+
+        <aside class="ops-side-column">
+            <section class="ops-quick-panel">
+                <span class="ops-kicker">03 / ACCIONES DISPONIBLES</span>
+                <h2>Operaciones rápidas</h2>
+                <p>Accede directamente a los formularios habituales.</p>
+                <nav class="ops-quick-links" aria-label="Operaciones rápidas">
+                    <a th:href="@{/entradas/nueva}"><span class="ops-quick-icon ops-quick-icon--in" aria-hidden="true">↓</span><span><strong>Registrar entrada</strong><small>Ingresar mercancía</small></span><b aria-hidden="true">↗</b></a>
+                    <a th:href="@{/salidas/nueva}"><span class="ops-quick-icon ops-quick-icon--out" aria-hidden="true">↑</span><span><strong>Registrar salida</strong><small>Registrar una salida</small></span><b aria-hidden="true">↗</b></a>
+                    <a th:href="@{/productos/nuevo}"><span class="ops-quick-icon ops-quick-icon--new" aria-hidden="true">＋</span><span><strong>Nuevo producto</strong><small>Agregar al catálogo</small></span><b aria-hidden="true">↗</b></a>
+                </nav>
+            </section>
+
+            <section class="ops-expiry-panel">
+                <div class="ops-expiry-heading"><div><span class="ops-kicker">04 / CONTROL DE LOTES</span><h2>Vencimientos</h2></div><span class="ops-expiry-count" th:if="${puedeConsultarVencimientos}" th:text="${totalLotesSeguimiento}">0</span></div>
+                <div th:if="${puedeConsultarVencimientos}">
+                    <ul class="ops-expiry-list" th:if="${!#lists.isEmpty(lotesSeguimiento)}">
+                        <li th:each="f : ${lotesSeguimiento}"><span class="ops-expiry-marker" th:classappend="${f.vencido()} ? 'ops-expiry-marker--danger' : 'ops-expiry-marker--warning'" aria-hidden="true"></span><div><strong th:text="${f.producto}">Producto</strong><small th:text="${#temporals.format(f.fechaVencimiento, 'dd/MM/yyyy')}">12/12/2026</small></div><span class="ops-expiry-days" th:classappend="${f.vencido()} ? 'ops-expiry-days--danger' : ''" th:text="${f.etiquetaDias()}">3 días</span></li>
+                    </ul>
+                    <div class="ops-empty-state ops-empty-state--compact" th:if="${#lists.isEmpty(lotesSeguimiento)}"><strong>Sin lotes por revisar</strong><p>No hay lotes dentro de su plazo de aviso.</p></div>
+                    <a class="ops-expiry-link" th:href="@{/vencimientos}">Ver seguimiento completo <span aria-hidden="true">→</span></a>
+                </div>
+                <div class="ops-restricted" th:unless="${puedeConsultarVencimientos}"><p>La consulta de lotes está disponible para los perfiles Supervisor y Administrador.</p><a th:href="@{/vencimientos}">Consultar permisos <span aria-hidden="true">→</span></a></div>
+            </section>
+
+            <section class="ops-note-panel"><span class="ops-note-mark" aria-hidden="true">i</span><p>Este resumen es informativo. Para registrar o modificar existencias, utiliza las operaciones del menú.</p></section>
+        </aside>
+    </div>
+</main>
+</body>
+</html>

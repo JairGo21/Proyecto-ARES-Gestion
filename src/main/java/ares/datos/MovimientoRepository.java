@@ -11,6 +11,11 @@ public interface MovimientoRepository {
 
     MovimientoInventario guardar(MovimientoInventario movimiento);
 
+
+
+    /** Movimientos más recientes del inventario completo, ordenados del más nuevo al más antiguo. */
+    List<MovimientoInventario> listarRecientes(int limite);
+
     /** Historial de un producto, del más reciente al más antiguo (CU-02, CU-03, CU-04). */
     List<MovimientoInventario> listarPorProducto(Long productoId);
 

@@ -21,6 +21,21 @@ public class MovimientoRepositoryEnMemoria implements MovimientoRepository {
         return movimiento;
     }
 
+
+    @Override
+    public List<MovimientoInventario> listarRecientes(int limite) {
+        if (limite <= 0) {
+            return List.of();
+        }
+        return movimientos.stream()
+                .sorted(Comparator.comparing(MovimientoInventario::getFecha).reversed()
+                        .thenComparing(MovimientoInventario::getId,
+                                Comparator.nullsLast(Comparator.reverseOrder())))
+                .limit(limite)
+                .toList();
+    }
+
+
     @Override
     public List<MovimientoInventario> listarPorProducto(Long productoId) {
         return movimientos.stream()
