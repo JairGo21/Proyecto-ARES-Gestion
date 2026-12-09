@@ -9,15 +9,22 @@
     <p class="mensaje-exito" role="status" th:if="${mensajeExito}" th:text="${mensajeExito}"></p>
     <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
 
-    <form class="sesion" method="get" th:action="@{/movimientos}">
-        <label for="productoId">Producto</label>
-        <select id="productoId" name="productoId" onchange="this.form.submit()">
-            <option value="">Selecciona un producto…</option>
-            <option th:each="p : ${productos}"
-                    th:value="${p.id}"
-                    th:text="${p.nombre}"
-                    th:selected="${productoId != null and p.id == productoId}">Leche entera 1 L</option>
-        </select>
+    <form class="formulario filtros-historial" method="get" th:action="@{/movimientos}">
+        <div class="campo-filtro">
+            <label for="productoId">Producto</label>
+            <select id="productoId" name="productoId" onchange="this.form.submit()">
+                <option value="">Selecciona un producto…</option>
+                <option th:each="p : ${productos}"
+                        th:value="${p.id}"
+                        th:text="${p.nombre}"
+                        th:selected="${productoId != null and p.id == productoId}">Leche entera 1 L</option>
+            </select>
+        </div>
+        <div class="campo-filtro">
+            <label for="fecha">Fecha</label>
+            <input id="fecha" name="fecha" type="date" th:value="${fecha}" onchange="this.form.submit()">
+        </div>
+        <a th:if="${fecha != null}" th:href="@{/movimientos(productoId=${productoId})}">Quitar fecha</a>
         <noscript><button type="submit">Ver</button></noscript>
     </form>
 
@@ -25,9 +32,12 @@
         <h2 th:text="${producto.nombre}">Producto</h2>
         <p class="nota">Stock actual: <strong th:text="${producto.stockActual}">0</strong></p>
 
-        <p th:if="${#lists.isEmpty(movimientos)}">Este producto todavía no tiene movimientos.</p>
+        <p th:if="${#lists.isEmpty(movimientos)}"
+           th:text="${fecha != null} ? 'Este producto no tiene movimientos en la fecha elegida.' : 'Este producto todavía no tiene movimientos.'">
+            Este producto todavía no tiene movimientos.</p>
 
-        <table class="tabla" th:unless="${#lists.isEmpty(movimientos)}">
+        <div class="tabla-scroll" th:unless="${#lists.isEmpty(movimientos)}">
+        <table class="tabla">
             <thead>
             <tr>
                 <th>Fecha</th>
@@ -37,10 +47,12 @@
                 <th>Vencimiento</th>
                 <th>Registrado por</th>
                 <th>Motivo</th>
+                <th>Estado</th>
+                <th th:if="${puedeAnular}">Acciones</th>
             </tr>
             </thead>
             <tbody>
-            <tr th:each="m : ${movimientos}">
+            <tr th:each="m : ${movimientos}" th:classappend="${m.anulado} ? 'fila-anulada'">
                 <td th:text="${#temporals.format(m.fecha, 'dd/MM/yyyy HH:mm')}">04/11/2026 09:30</td>
                 <td>
                     <span class="etiqueta ok" th:if="${m.tipo.name() == 'ENTRADA'}" th:text="${m.tipo}">ENTRADA</span>
@@ -51,9 +63,24 @@
                 <td th:text="${m.lote.fechaVencimiento != null} ? ${#temporals.format(m.lote.fechaVencimiento, 'dd/MM/yyyy')} : '—'">—</td>
                 <td th:text="${m.usuario.nombre}">Usuario</td>
                 <td th:text="${m.motivo} ?: '—'">—</td>
+                <td>
+                    <span class="etiqueta neutro" th:if="${m.estaVigente()}">Vigente</span>
+                    <th:block th:if="${m.anulado}">
+                        <span class="etiqueta peligro">ANULADO</span>
+                        <span class="nota" th:text="'Motivo: ' + ${m.motivoAnulacion}">Motivo: error de digitación</span>
+                        <span class="nota"
+                              th:text="${#temporals.format(m.fechaAnulacion, 'dd/MM/yyyy HH:mm')} + ' · ' + ${m.usuarioAnulacion.nombre}">
+                            04/11/2026 09:30 · Freddy Herrera</span>
+                    </th:block>
+                </td>
+                <td class="col-acciones" th:if="${puedeAnular}">
+                    <a class="boton-secundario" th:if="${m.estaVigente()}"
+                       th:href="@{/movimientos/{id}/anular(id=${m.id})}">Anular</a>
+                </td>
             </tr>
             </tbody>
         </table>
+        </div>
 
         <p><a class="boton" th:href="@{/entradas/nueva(productoId=${producto.id})}">Registrar otra entrada</a></p>
     </th:block>

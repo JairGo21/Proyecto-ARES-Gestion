@@ -18,6 +18,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Existencias de un producto que entraron juntas y comparten fecha de vencimiento.
@@ -85,8 +86,68 @@ public class Lote {
         }
     }
 
+    /**
+     * Regla de CU-08-HU-01: devuelve existencias al lote (revierte una salida o una baja anulada).
+     * Solo suma; no toca las alertas.
+     */
+    public void reponerExistencias(int cantidad) {
+        if (cantidad <= 0) {
+            throw new ReglaNegocioException("La cantidad a reponer debe ser mayor que cero.");
+        }
+        cantidadDisponible += cantidad;
+    }
+
     public void priorizar() {
         this.priorizado = true;
+    }
+
+    /**
+     * Regla de CU-01-HU-02: solo se prioriza para vender un lote que todavía se puede vender, es
+     * decir, con existencias y sin vencer. Un lote vencido no se prioriza: se da de baja.
+     * Es idempotente: priorizar un lote ya priorizado no cambia nada.
+     */
+    public void priorizarParaVenta() {
+        priorizarParaVenta(FechaHoraBogota.hoy());
+    }
+
+    /** Versión con fecha explícita para poder probar la regla sin depender del reloj. */
+    public void priorizarParaVenta(LocalDate hoy) {
+        if (cantidadDisponible <= 0) {
+            throw new ReglaNegocioException("El lote no tiene existencias para priorizar.");
+        }
+        if (estaVencido(hoy)) {
+            throw new ReglaNegocioException("El lote ya venció: no se puede vender. Regístralo como baja.");
+        }
+        priorizar();
+    }
+
+    /**
+     * Regla de CU-01-HU-02: deja las alertas de vencimiento del lote acordes con su situación.
+     * Un lote que no se atiende conserva su alerta abierta; una alerta solo se cierra cuando el lote
+     * sale del plazo de aviso (o se queda sin existencias) o cuando cambia de tipo.
+     * Devuelve la alerta NUEVA si se creó (quien llama debe guardarla) o vacío si no hubo que crear una.
+     */
+    public Optional<Alerta> evaluarAlertaVencimiento() {
+        return evaluarAlertaVencimiento(FechaHoraBogota.hoy());
+    }
+
+    /** Versión con fecha explícita para poder probar la regla sin depender del reloj. */
+    public Optional<Alerta> evaluarAlertaVencimiento(LocalDate hoy) {
+        List<Alerta> abiertas = alertas.stream()
+                .filter(Alerta::estaAbierta)
+                .filter(alerta -> alerta.getTipo() != TipoAlerta.STOCK_MINIMO)
+                .toList();
+        if (!estaEnPlazoDeAviso(hoy)) {
+            abiertas.forEach(Alerta::cerrar);
+            return Optional.empty();
+        }
+        TipoAlerta tipo = estaVencido(hoy) ? TipoAlerta.VENCIDO : TipoAlerta.PROXIMO_A_VENCER;
+        if (abiertas.stream().anyMatch(alerta -> alerta.getTipo() == tipo)) {
+            abiertas.stream().filter(alerta -> alerta.getTipo() != tipo).forEach(Alerta::cerrar);
+            return Optional.empty();
+        }
+        abiertas.forEach(Alerta::cerrar);
+        return Optional.of(Alerta.deVencimiento(tipo, this));
     }
 
     public boolean estaVencido() {
@@ -96,6 +157,23 @@ public class Lote {
     /** Versión con fecha explícita para poder probar la regla sin depender del reloj. */
     public boolean estaVencido(LocalDate hoy) {
         return fechaVencimiento != null && fechaVencimiento.isBefore(hoy);
+    }
+
+    /**
+     * Regla de CU-01: el lote debe atenderse si tiene existencias, tiene fecha de vencimiento y le
+     * quedan, como máximo, los días de aviso de su producto. Incluye los lotes que YA vencieron
+     * (días restantes negativos) mientras conserven existencias. Un lote sin fecha nunca entra.
+     */
+    public boolean estaEnPlazoDeAviso() {
+        return estaEnPlazoDeAviso(FechaHoraBogota.hoy());
+    }
+
+    /** Versión con fecha explícita para poder probar la regla sin depender del reloj. */
+    public boolean estaEnPlazoDeAviso(LocalDate hoy) {
+        if (cantidadDisponible <= 0 || fechaVencimiento == null) {
+            return false;
+        }
+        return getDiasRestantes(hoy) <= producto.getDiasAviso();
     }
 
     /** Atributo derivado /diasRestantes. Es null si el lote no tiene fecha de vencimiento. */

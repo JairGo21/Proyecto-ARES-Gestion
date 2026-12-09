@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head th:replace="~{fragmentos :: cabecera('Próximos a vencer')}"></head>
+<body>
+<header th:replace="~{fragmentos :: menu}"></header>
+
+<main class="contenido contenido-flujo">
+    <header class="page-header">
+        <div class="page-header-copy">
+            <span class="page-eyebrow">CONSULTA <span>/</span> CONTROL DE LOTES</span>
+            <h1>Lotes próximos a vencer</h1>
+            <p class="page-lead">Identifica los lotes que requieren atención y gestiona su priorización o baja desde el mismo lugar.</p>
+        </div>
+        <div class="page-header-icon page-header-icon--amber" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+    </header>
+
+    <p class="mensaje-exito" role="status" th:if="${mensajeExito}" th:text="${mensajeExito}"></p>
+    <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
+
+    <section class="permission-panel" role="status" th:unless="${puedeConsultar}"><span class="permission-icon">⌑</span><div><h2>Acceso restringido</h2><p>Solo el supervisor y el administrador pueden consultar los lotes próximos a vencer.</p></div></section>
+
+    <th:block th:if="${puedeConsultar}">
+        <section class="context-banner context-banner--amber">
+            <div class="context-banner-mark">!</div>
+            <div><span class="surface-kicker">SEGUIMIENTO DE VENCIMIENTOS</span><p>Lotes con existencias dentro del plazo de aviso de su producto, ordenados desde el vencimiento más cercano. Los lotes vencidos aparecen primero.</p><small>Consultar no cambia el inventario. Priorizar marca un lote para venderlo primero; una baja descuenta unidades y queda registrada en el historial.</small></div>
+        </section>
+
+        <section class="empty-state" th:if="${#lists.isEmpty(filas)}"><div class="empty-state-icon">✓</div><h2>No hay lotes próximos a vencer</h2><p>En este momento no hay lotes con existencias dentro de su plazo de aviso.</p></section>
+
+        <section class="surface-card table-workspace" th:unless="${#lists.isEmpty(filas)}">
+            <div class="table-workspace-heading"><div><span class="surface-kicker">SEGUIMIENTO DE LOTES</span><h2>Alertas de vencimiento</h2><p>Revisa cada lote y utiliza las acciones disponibles.</p></div><span class="table-heading-mark" aria-hidden="true">◷</span></div>
+            <div class="tabla-scroll">
+                <table class="tabla tabla-workspace">
+                    <thead><tr><th>Producto</th><th>Lote</th><th>Vence</th><th class="num">Días restantes</th><th class="num">Cantidad</th><th>Acciones</th></tr></thead>
+                    <tbody>
+                    <tr th:each="f : ${filas}" th:classappend="${f.vencido()} ? 'fila-peligro' : 'fila-aviso'">
+                        <td><div class="table-primary-cell"><strong th:text="${f.producto}">Leche entera 1 L</strong><span class="etiqueta ok" th:if="${f.priorizado}">Priorizado</span></div></td>
+                        <td><span class="cell-mono" th:text="'#' + ${f.loteId}">#1</span></td>
+                        <td th:text="${#temporals.format(f.fechaVencimiento, 'dd/MM/yyyy')}">01/01/2026</td>
+                        <td class="num"><span class="etiqueta" th:classappend="${f.vencido()} ? 'peligro' : 'aviso'" th:text="${f.etiquetaDias()}">3 días</span></td>
+                        <td class="num table-quantity" th:text="${f.cantidad}">8</td>
+                        <td class="col-acciones">
+                            <div class="row-actions">
+                                <form method="post" th:if="${!f.priorizado}" th:action="@{/vencimientos/{id}/priorizar(id=${f.loteId})}"><button type="submit" class="boton-secundario boton-compacto">Priorizar</button></form>
+                                <form class="baja-vencimiento" method="post" th:action="@{/vencimientos/{id}/baja(id=${f.loteId})}">
+                                    <input type="number" name="cantidad" min="1" step="1" required autocomplete="off" placeholder="Cantidad" th:attr="aria-label='Cantidad de la baja del lote ' + ${f.loteId}">
+                                    <input type="text" name="motivo" maxlength="255" autocomplete="off" placeholder="Motivo (opcional)" th:attr="aria-label='Motivo de la baja del lote ' + ${f.loteId}">
+                                    <button type="submit" class="boton-secundario boton-compacto">Dar de baja</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </th:block>
+</main>
+</body>
+</html>

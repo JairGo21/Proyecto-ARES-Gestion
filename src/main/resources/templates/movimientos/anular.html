@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head th:replace="~{fragmentos :: cabecera('Anular movimiento')}"></head>
+<body>
+<header th:replace="~{fragmentos :: menu}"></header>
+
+<main class="contenido contenido-flujo">
+    <header class="page-header">
+        <div class="page-header-copy">
+            <span class="page-eyebrow">HISTORIAL <span>/</span> CONTROL DE MOVIMIENTOS</span>
+            <h1>Anular movimiento</h1>
+            <p class="page-lead">Revisa la operación original y registra el motivo de la anulación cuando corresponda.</p>
+        </div>
+        <div class="page-header-icon page-header-icon--red" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3l-7.5-13.1a2 2 0 0 0-3.4 0Z"/></svg></div>
+    </header>
+
+    <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
+
+    <section class="permission-panel" role="status" th:unless="${puedeAnular}">
+        <span class="permission-icon">⌑</span><div><h2>Acceso restringido</h2><p>No tienes permisos para anular movimientos. Solo el administrador puede hacerlo.</p></div>
+    </section>
+
+    <th:block th:if="${puedeAnular and movimiento != null}">
+        <div class="warning-strip"><span class="warning-strip-icon">!</span><p>Anular revierte el efecto del movimiento en el stock y en el lote. El registro original no se elimina: permanece en el historial marcado como anulado.</p></div>
+
+        <div class="workspace-grid workspace-grid--balanced">
+            <section class="surface-card movement-detail-card">
+                <div class="surface-heading"><span class="surface-index surface-index--red">01</span><div><span class="surface-kicker">OPERACIÓN ORIGINAL</span><h2>Detalle del movimiento</h2><p>Comprueba que esta sea la operación que necesitas revertir.</p></div></div>
+                <dl class="detail-list">
+                    <div><dt>Producto</dt><dd th:text="${movimiento.producto.nombre}">Leche entera 1 L</dd></div>
+                    <div><dt>Tipo</dt><dd><span class="detail-chip" th:text="${movimiento.tipo}">SALIDA_VENTA</span></dd></div>
+                    <div><dt>Cantidad</dt><dd class="detail-emphasis" th:text="${movimiento.cantidad}">2</dd></div>
+                    <div><dt>Lote</dt><dd th:text="'#' + ${movimiento.lote.id}">#1</dd></div>
+                    <div><dt>Fecha</dt><dd th:text="${#temporals.format(movimiento.fecha, 'dd/MM/yyyy HH:mm')}">04/11/2026 09:30</dd></div>
+                    <div><dt>Registrado por</dt><dd th:text="${movimiento.usuario.nombre}">Auxiliar de tienda</dd></div>
+                    <div><dt>Motivo original</dt><dd th:text="${movimiento.motivo} ?: '—'">—</dd></div>
+                </dl>
+                <p class="message-inline message-inline--danger" role="status" th:if="${movimiento.anulado}">
+                    Este movimiento ya fue anulado el <span th:text="${#temporals.format(movimiento.fechaAnulacion, 'dd/MM/yyyy')}">04/11/2026</span>
+                    a las <span th:text="${#temporals.format(movimiento.fechaAnulacion, 'HH:mm')}">09:30</span>
+                    por <span th:text="${movimiento.usuarioAnulacion.nombre}">Freddy Herrera</span>.
+                    Motivo: <span th:text="${movimiento.motivoAnulacion}">error de digitación</span>.
+                </p>
+            </section>
+
+            <aside class="workspace-aside">
+                <section class="guide-card guide-card--danger" th:unless="${movimiento.anulado}">
+                    <span class="guide-kicker">CONFIRMACIÓN</span>
+                    <h2>Indica por qué debe revertirse</h2>
+                    <p>El motivo quedará asociado al movimiento para mantener la trazabilidad del inventario.</p>
+                    <form class="formulario formulario-panel" method="post" th:action="@{/movimientos/{id}/anular(id=${movimiento.id})}">
+                        <label for="motivo">Motivo de la anulación
+                            <textarea id="motivo" name="motivo" rows="4" maxlength="255" required th:text="${motivo}"></textarea>
+                        </label>
+                        <button class="boton boton-peligro" type="submit">Confirmar anulación</button>
+                        <a class="boton-secundario boton-ancho" th:href="@{/movimientos(productoId=${movimiento.producto.id})}">Cancelar</a>
+                    </form>
+                </section>
+                <section class="guide-card guide-card--soft" th:if="${movimiento.anulado}">
+                    <div class="guide-card-icon">i</div><h3>Movimiento anulado</h3><p>La operación ya fue revertida. No es necesario realizar otra acción.</p>
+                    <a class="boton-secundario boton-ancho" th:href="@{/movimientos(productoId=${movimiento.producto.id})}">Volver al historial</a>
+                </section>
+            </aside>
+        </div>
+    </th:block>
+
+    <p th:if="${movimiento == null}"><a class="boton-secundario" th:href="@{/movimientos}">Volver al historial</a></p>
+</main>
+</body>
+</html>

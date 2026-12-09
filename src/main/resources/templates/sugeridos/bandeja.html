@@ -4,189 +4,84 @@
 <body>
 <header th:replace="~{fragmentos :: menu}"></header>
 
-<main class="contenido"
+<main class="contenido contenido-flujo"
       th:with="esAdministrador=${usuarioActual != null and usuarioActual.rol.name() == 'ADMINISTRADOR'},
                rolActual=${usuarioActual != null ? #strings.toLowerCase(usuarioActual.rol.name()) : 'invitado'}">
-    <h1>Sugerido de compra</h1>
-    <p class="nota">CU-02 · El sistema propone qué comprar; nada se guarda hasta que el administrador confirma.</p>
+    <header class="page-header">
+        <div class="page-header-copy">
+            <span class="page-eyebrow">PLANEACIÓN <span>/</span> REPOSICIÓN</span>
+            <h1>Sugerido de compra</h1>
+            <p class="page-lead">Revisa la propuesta de reposición, ajusta cantidades y confirma el pedido cuando esté listo.</p>
+        </div>
+        <div class="page-header-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h8.9a2 2 0 0 0 1.9-1.4L22 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg></div>
+    </header>
 
     <p class="mensaje-exito" role="status" th:if="${mensajeExito}" th:text="${mensajeExito}"></p>
     <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
 
-    <!-- Extensión 4b: cantidades muy superiores a la sugerida -->
-    <div class="cu02-aviso-exceso" role="alert" th:unless="${#lists.isEmpty(productosEnExceso)}">
-        <p><strong>Revisa estas cantidades antes de confirmar.</strong>
-            Pediste mucho más de lo sugerido en:
-            <span th:each="nombre, i : ${productosEnExceso}"
-                  th:text="${nombre} + (${i.last} ? '.' : ', ')">Producto</span>
-        </p>
-        <p class="tenue">Si es lo que quieres, vuelve a pulsar «Confirmar pedido» para aceptarlo.</p>
+    <div class="context-banner context-banner--green">
+        <div class="context-banner-mark">↗</div>
+        <div><span class="surface-kicker">PERIODO DE REFERENCIA</span>
+            <h2>Semana del <span th:text="${#temporals.format(semana.inicio, 'dd/MM/yyyy')}">01/01/2026</span> al <span th:text="${#temporals.format(semana.fin, 'dd/MM/yyyy')}">07/01/2026</span></h2>
+            <div class="cu02-etiquetas"><span class="etiqueta aviso" th:if="${semana.quincena}">Semana de quincena</span><span class="etiqueta ok" th:each="t : ${semana.temporadas}" th:text="${t}">Temporada</span><span class="etiqueta neutro" th:if="${semana.demandaNormal()}">Semana normal</span></div>
+            <p class="context-footnote" th:if="${semana.incrementoPorcentual > 0}">Las cantidades sugeridas suben un <strong th:text="${semana.incrementoPorcentual}">50</strong>% por la demanda esperada.</p>
+            <p class="context-footnote" th:if="${semana.sinTemporadasDefinidas}">No hay temporadas altas definidas: solo se aplica la regla de quincena. <a class="inline-action" th:href="@{/ventas/temporadas}">Configurar temporadas</a>.</p>
+        </div>
     </div>
 
-    <!-- Paso 2: el calendario que explica el ajuste de la demanda -->
-    <section class="cu02-semana">
-        <p>
-            <strong>Semana del</strong>
-            <span th:text="${#temporals.format(semana.inicio, 'dd/MM/yyyy')}">01/01/2026</span>
-            al
-            <span th:text="${#temporals.format(semana.fin, 'dd/MM/yyyy')}">07/01/2026</span>
-        </p>
-        <p class="cu02-etiquetas">
-            <span class="etiqueta aviso" th:if="${semana.quincena}">Semana de quincena</span>
-            <span class="etiqueta ok" th:each="t : ${semana.temporadas}" th:text="${t}">Temporada</span>
-            <span class="etiqueta neutro" th:if="${semana.demandaNormal()}">Semana normal</span>
-        </p>
-        <p class="tenue" th:if="${semana.incrementoPorcentual > 0}">
-            Las cantidades sugeridas suben un
-            <span th:text="${semana.incrementoPorcentual}">50</span>% por la demanda esperada.
-        </p>
-        <p class="tenue" th:if="${semana.sinTemporadasDefinidas}">
-            No hay temporadas altas definidas: solo se aplica la regla de quincena.
-            <a th:href="@{/ventas/temporadas}">Configurar temporadas</a>.
-        </p>
-    </section>
+    <div class="cu02-aviso-exceso visual-alert" role="alert" th:unless="${#lists.isEmpty(productosEnExceso)}">
+        <div class="visual-alert-symbol">!</div><div><strong>Revisa las cantidades superiores a lo sugerido</strong><p>Pediste mucho más de lo sugerido en: <span th:each="nombre, i : ${productosEnExceso}" th:text="${nombre} + (${i.last} ? '.' : ', ')">Producto</span></p><small>Si es lo que quieres, vuelve a pulsar «Confirmar pedido» para aceptarlo.</small></div>
+    </div>
 
-    <!-- Extensión 2a: ningún producto está bajo el mínimo -->
-    <p class="cu02-vacio" th:if="${sinProductosBajoMinimo}">
-        Ningún producto está en o bajo su mínimo. Puedes buscar productos y agregarlos a mano.
-    </p>
+    <p class="cu02-vacio empty-inline" th:if="${sinProductosBajoMinimo}">Ningún producto está en o bajo su mínimo. Puedes buscar productos y agregarlos a mano.</p>
 
-    <form th:action="@{/sugeridos/confirmar}" method="post" th:unless="${#lists.isEmpty(filas)}">
-        <input type="hidden" name="aceptaExceso" th:value="${aceptaExceso}">
-        <table class="tabla">
-            <thead>
-            <tr>
-                <th>Producto</th>
-                <th class="num">Stock</th>
-                <th class="num">Mínimo</th>
-                <th class="num">Consumo 30 días</th>
-                <th class="num">Sugerido</th>
-                <th class="num">Cantidad a pedir</th>
-                <th>Historial</th>
-            </tr>
-            </thead>
-            <tbody>
-            <tr th:each="fila : ${filas}">
-                <td>
-                    <span th:text="${fila.nombre}">Arroz 500 g</span>
-                    <input type="hidden" name="productoId" th:value="${fila.productoId}">
-                    <input type="hidden" name="cantidadSugerida" th:value="${fila.cantidadSugerida}">
-                    <span class="etiqueta neutro" th:if="${fila.sinMinimo()}">Sin mínimo</span>
-                </td>
-                <td class="num" th:text="${fila.stockActual}">7</td>
-                <td class="num" th:classappend="${fila.sinMinimo()} ? 'tenue'"
-                    th:text="${fila.cantidadMinima} ?: '—'">10</td>
-                <td class="num">
-                    <span th:text="${fila.consumoReciente}">23</span>
-                    <!-- Extensión 2c: sin historial se sugiere solo con el mínimo -->
-                    <span class="etiqueta aviso" th:if="${fila.sinHistorial()}">Sin historial</span>
-                </td>
-                <td class="num" th:text="${fila.cantidadSugerida}">18</td>
-                <td class="num">
-                    <label class="cu02-oculto" th:for="'cantidad-' + ${fila.productoId}"
-                           th:text="'Cantidad a pedir de ' + ${fila.nombre}">Cantidad</label>
-                    <input class="cu02-cantidad" type="number" min="0" step="1"
-                           th:id="'cantidad-' + ${fila.productoId}"
-                           name="cantidadConfirmada"
-                           th:value="${fila.cantidadConfirmada}"
-                           th:readonly="${!esAdministrador}">
-                </td>
-                <td>
-                    <a class="accion-tabla"
-                       th:href="@{/ventas/historial(productoId=${fila.productoId})}">Ver ventas</a>
-                </td>
-            </tr>
-            </tbody>
-        </table>
-
-        <p class="tenue" th:if="${esAdministrador}">Deja una cantidad en cero para no pedir ese producto.</p>
-        <div class="grupo-botones" th:if="${esAdministrador}">
-            <button class="boton" type="submit">Confirmar pedido</button>
-            <a class="boton-secundario" th:href="@{/sugeridos}">Descartar y volver a calcular</a>
-        </div>
-
-        <!-- Solo el administrador confirma: a los demás roles se les explica, no se les bloquea la consulta -->
-        <p class="cu02-sin-permiso" role="status" th:unless="${esAdministrador}">
-            Estás viendo el sugerido como
-            <strong th:text="${rolActual}">auxiliar</strong>.
-            Solo el administrador puede confirmar el pedido; puedes revisar la propuesta y
-            consultar el historial de ventas de cada producto.
-        </p>
-    </form>
-
-    <!-- Paso 4: agregar productos a mano -->
-    <section class="cu02-bloque">
-        <h2>Agregar productos al pedido</h2>
-        <form th:action="@{/sugeridos}" method="get" class="formulario cu02-busqueda">
-            <label for="texto">Buscar por nombre
-                <input id="texto" type="text" name="texto" th:value="${texto}"
-                       placeholder="Por ejemplo: arroz">
-            </label>
-            <input type="hidden" name="agregar" th:each="id : ${idsActuales}" th:value="${id}">
-            <button class="boton-secundario" type="submit">Buscar</button>
+    <section class="surface-card table-workspace" th:unless="${#lists.isEmpty(filas)}">
+        <div class="table-workspace-heading"><div><span class="surface-kicker">PROPUESTA AUTOMÁTICA</span><h2>Productos para reponer</h2><p>Las cantidades se pueden revisar antes de confirmar el pedido.</p></div><span class="table-heading-mark" aria-hidden="true">▤</span></div>
+        <form th:action="@{/sugeridos/confirmar}" method="post" class="suggestion-form">
+            <input type="hidden" name="aceptaExceso" th:value="${aceptaExceso}">
+            <div class="tabla-scroll"><table class="tabla tabla-workspace">
+                <thead><tr><th>Producto</th><th class="num">Stock</th><th class="num">Mínimo</th><th class="num">Consumo 30 días</th><th class="num">Sugerido</th><th class="num">Cantidad a pedir</th><th>Historial</th></tr></thead>
+                <tbody>
+                <tr th:each="fila : ${filas}">
+                    <td><div class="table-primary-cell"><strong th:text="${fila.nombre}">Arroz 500 g</strong><span class="etiqueta neutro" th:if="${fila.sinMinimo()}">Sin mínimo</span><input type="hidden" name="productoId" th:value="${fila.productoId}"><input type="hidden" name="cantidadSugerida" th:value="${fila.cantidadSugerida}"></div></td>
+                    <td class="num" th:text="${fila.stockActual}">7</td>
+                    <td class="num" th:classappend="${fila.sinMinimo()} ? 'tenue'" th:text="${fila.cantidadMinima} ?: '—'">10</td>
+                    <td class="num"><span th:text="${fila.consumoReciente}">23</span><span class="etiqueta aviso" th:if="${fila.sinHistorial()}">Sin historial</span></td>
+                    <td class="num table-quantity" th:text="${fila.cantidadSugerida}">18</td>
+                    <td class="num"><label class="cu02-oculto" th:for="'cantidad-' + ${fila.productoId}" th:text="'Cantidad a pedir de ' + ${fila.nombre}">Cantidad</label><input class="cu02-cantidad quantity-input" type="number" min="0" step="1" th:id="'cantidad-' + ${fila.productoId}" name="cantidadConfirmada" th:value="${fila.cantidadConfirmada}" th:readonly="${!esAdministrador}"></td>
+                    <td><a class="accion-tabla" th:href="@{/ventas/historial(productoId=${fila.productoId})}">Ver ventas</a></td>
+                </tr>
+                </tbody>
+            </table></div>
+            <div class="suggestion-footer">
+                <p class="tenue" th:if="${esAdministrador}">Deja una cantidad en cero para no pedir ese producto.</p>
+                <div class="form-actions" th:if="${esAdministrador}"><button class="boton boton-principal" type="submit">Confirmar pedido <span aria-hidden="true">→</span></button><a class="boton-secundario" th:href="@{/sugeridos}">Descartar y volver a calcular</a></div>
+            </div>
+            <p class="cu02-sin-permiso" role="status" th:unless="${esAdministrador}">Estás viendo el sugerido como <strong th:text="${rolActual}">auxiliar</strong>. Solo el administrador puede confirmar el pedido; puedes revisar la propuesta y consultar el historial de ventas de cada producto.</p>
         </form>
-
-        <p class="tenue" th:if="${texto != null and !texto.isBlank() and #lists.isEmpty(resultadosBusqueda)}">
-            No hay otros productos activos que coincidan con
-            «<span th:text="${texto}">arroz</span>».
-        </p>
-
-        <table class="tabla" th:unless="${#lists.isEmpty(resultadosBusqueda)}">
-            <thead>
-            <tr>
-                <th>Producto</th>
-                <th class="num">Stock</th>
-                <th class="num">Mínimo</th>
-                <th>Acciones</th>
-            </tr>
-            </thead>
-            <tbody>
-            <tr th:each="p : ${resultadosBusqueda}">
-                <td th:text="${p.nombre}">Arroz 500 g</td>
-                <td class="num" th:text="${p.stockActual}">7</td>
-                <td class="num" th:text="${p.cantidadMinima} ?: 'Sin mínimo'">10</td>
-                <td>
-                    <form th:action="@{/sugeridos}" method="get">
-                        <input type="hidden" name="texto" th:value="${texto}">
-                        <input type="hidden" name="agregar" th:each="id : ${idsActuales}" th:value="${id}">
-                        <input type="hidden" name="agregar" th:value="${p.id}">
-                        <button class="accion-tabla destacada" type="submit">Agregar al pedido</button>
-                    </form>
-                </td>
-            </tr>
-            </tbody>
-        </table>
     </section>
 
-    <!-- Extensión 2b: productos sin mínimo definido -->
-    <section class="cu02-bloque" th:unless="${#lists.isEmpty(sinMinimo)}">
-        <h2>Productos sin cantidad mínima</h2>
-        <p class="nota">
-            Estos productos no entran en el cálculo automático. Defíneles un mínimo (CU-06)
-            o agrégalos a mano con el buscador de arriba.
-        </p>
-        <table class="tabla">
-            <thead>
-            <tr>
-                <th>Producto</th>
-                <th class="num">Stock</th>
-                <th>Acciones</th>
-            </tr>
-            </thead>
-            <tbody>
-            <tr th:each="p : ${sinMinimo}">
-                <td th:text="${p.nombre}">Jabón de barra</td>
-                <td class="num" th:text="${p.stockActual}">9</td>
-                <td>
-                    <a class="accion-tabla destacada"
-                       th:href="@{/productos/{id}/minimo(id=${p.id})}">Definir mínimo</a>
-                </td>
-            </tr>
-            </tbody>
-        </table>
+    <section class="surface-card secondary-workspace">
+        <div class="table-workspace-heading"><div><span class="surface-kicker">BÚSQUEDA MANUAL</span><h2>Agregar productos al pedido</h2><p>Busca otras referencias activas para incorporarlas a la propuesta.</p></div><span class="table-heading-mark" aria-hidden="true">＋</span></div>
+        <form th:action="@{/sugeridos}" method="get" class="formulario formulario-panel search-inline-form">
+            <label for="texto">Buscar por nombre<input id="texto" type="text" name="texto" th:value="${texto}" placeholder="Por ejemplo: arroz"></label>
+            <input type="hidden" name="agregar" th:each="id : ${idsActuales}" th:value="${id}">
+            <button class="boton-secundario" type="submit">Buscar productos</button>
+        </form>
+        <p class="empty-inline" th:if="${texto != null and !texto.isBlank() and #lists.isEmpty(resultadosBusqueda)}">No hay otros productos activos que coincidan con «<span th:text="${texto}">arroz</span>».</p>
+        <div class="tabla-scroll" th:unless="${#lists.isEmpty(resultadosBusqueda)}"><table class="tabla tabla-workspace">
+            <thead><tr><th>Producto</th><th class="num">Stock</th><th class="num">Mínimo</th><th>Acciones</th></tr></thead>
+            <tbody><tr th:each="p : ${resultadosBusqueda}"><td><strong th:text="${p.nombre}">Arroz 500 g</strong></td><td class="num" th:text="${p.stockActual}">7</td><td class="num" th:text="${p.cantidadMinima} ?: 'Sin mínimo'">10</td><td><form th:action="@{/sugeridos}" method="get"><input type="hidden" name="texto" th:value="${texto}"><input type="hidden" name="agregar" th:each="id : ${idsActuales}" th:value="${id}"><input type="hidden" name="agregar" th:value="${p.id}"><button class="accion-tabla destacada" type="submit">Agregar al pedido</button></form></td></tr></tbody>
+        </table></div>
     </section>
 
-    <p><a th:href="@{/sugeridos/pedidos}">Ver pedidos confirmados</a></p>
+    <section class="surface-card secondary-workspace" th:unless="${#lists.isEmpty(sinMinimo)}">
+        <div class="table-workspace-heading"><div><span class="surface-kicker">CONFIGURACIÓN PENDIENTE</span><h2>Productos sin cantidad mínima</h2><p>Estos productos no entran en el cálculo automático.</p></div><span class="table-heading-mark" aria-hidden="true">⌁</span></div>
+        <p class="section-description">Defíneles un mínimo o agrégalos manualmente con el buscador anterior.</p>
+        <div class="tabla-scroll"><table class="tabla tabla-workspace"><thead><tr><th>Producto</th><th class="num">Stock</th><th>Acciones</th></tr></thead><tbody><tr th:each="p : ${sinMinimo}"><td><strong th:text="${p.nombre}">Jabón de barra</strong></td><td class="num" th:text="${p.stockActual}">9</td><td><a class="accion-tabla destacada" th:href="@{/productos/{id}/minimo(id=${p.id})}">Definir mínimo</a></td></tr></tbody></table></div>
+    </section>
+
+    <div class="page-bottom-link"><a class="inline-action" th:href="@{/sugeridos/pedidos}">Ver pedidos confirmados <span aria-hidden="true">→</span></a></div>
 </main>
 </body>
 </html>

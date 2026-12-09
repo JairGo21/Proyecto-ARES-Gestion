@@ -192,7 +192,7 @@ class EntradaControllerTest {
                 new ExtendedModelMap(), new RedirectAttributesModelMap());
         ExtendedModelMap model = new ExtendedModelMap();
 
-        String vista = movimientoController.verHistorial(arroz.getId(), model);
+        String vista = movimientoController.verHistorial(arroz.getId(), null, new MockHttpSession(), model);
 
         assertEquals("movimientos/historial", vista);
         assertNotNull(model.getAttribute("producto"));
@@ -203,7 +203,7 @@ class EntradaControllerTest {
     void verHistorial_sinProducto_soloMuestraElSelector() {
         ExtendedModelMap model = new ExtendedModelMap();
 
-        assertEquals("movimientos/historial", movimientoController.verHistorial(null, model));
+        assertEquals("movimientos/historial", movimientoController.verHistorial(null, null, new MockHttpSession(), model));
         assertFalse(model.containsAttribute("movimientos"));
     }
 
@@ -211,7 +211,7 @@ class EntradaControllerTest {
     void verHistorial_productoInexistente_muestraError() {
         ExtendedModelMap model = new ExtendedModelMap();
 
-        movimientoController.verHistorial(9999L, model);
+        movimientoController.verHistorial(9999L, null, new MockHttpSession(), model);
 
         assertNotNull(model.getAttribute("error"));
     }

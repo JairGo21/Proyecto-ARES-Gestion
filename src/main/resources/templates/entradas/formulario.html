@@ -4,42 +4,83 @@
 <body>
 <header th:replace="~{fragmentos :: menu}"></header>
 
-<main class="contenido">
-    <h1>Registrar entrada</h1>
-    <p class="nota">Registra la mercancía que llegó. Se crea un lote y el stock del producto aumenta.</p>
+<main class="contenido contenido-flujo">
+    <header class="page-header">
+        <div class="page-header-copy">
+            <span class="page-eyebrow">OPERACIÓN <span>/</span> RECEPCIÓN DE MERCANCÍA</span>
+            <h1>Registrar entrada</h1>
+            <p class="page-lead">Registra la mercancía recibida y conserva el detalle del lote para el control del inventario.</p>
+        </div>
+        <div class="page-header-icon page-header-icon--green" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>
+        </div>
+    </header>
 
     <p class="mensaje-error" role="alert" th:if="${error}" th:text="${error}"></p>
 
-    <form class="formulario" method="post" th:action="@{/entradas}">
-        <label for="productoId">Producto
-            <select id="productoId" name="productoId" required>
-                <option value="">Selecciona un producto…</option>
-                <option th:each="p : ${productos}"
-                        th:value="${p.id}"
-                        th:text="${p.nombre}"
-                        th:attr="data-perecedero=${p.perecedero}"
-                        th:selected="${productoId != null and p.id == productoId}">Leche entera 1 L</option>
-            </select>
-        </label>
-        <p class="nota">
-            ¿No encuentras el producto?
-            <a th:href="@{/productos/nuevo(volverA='entrada')}">Regístralo como producto nuevo</a>
-            y volverás aquí con el producto elegido.
-        </p>
+    <div class="workspace-grid">
+        <section class="workspace-main surface-card">
+            <div class="surface-heading">
+                <span class="surface-index">01</span>
+                <div>
+                    <span class="surface-kicker">NUEVO REGISTRO</span>
+                    <h2>Datos de la entrada</h2>
+                    <p>Completa la información de la mercancía que acaba de llegar.</p>
+                </div>
+            </div>
 
-        <label for="cantidad">Cantidad recibida
-            <input id="cantidad" name="cantidad" type="text" inputmode="numeric"
-                   autocomplete="off" th:value="${cantidad}">
-        </label>
+            <form class="formulario formulario-panel" method="post" th:action="@{/entradas}">
+                <label for="productoId">Producto
+                    <select id="productoId" name="productoId" required>
+                        <option value="">Selecciona un producto…</option>
+                        <option th:each="p : ${productos}"
+                                th:value="${p.id}"
+                                th:text="${p.nombre}"
+                                th:attr="data-perecedero=${p.perecedero}"
+                                th:selected="${productoId != null and p.id == productoId}">Leche entera 1 L</option>
+                    </select>
+                </label>
+                <p class="field-assistance">
+                    ¿No encuentras el producto?
+                    <a class="inline-action" th:href="@{/productos/nuevo(volverA='entrada')}">Regístralo como producto nuevo</a>
+                    y volverás aquí con el producto elegido.
+                </p>
 
-        <label for="fechaVencimiento" id="grupoFecha">Fecha de vencimiento del lote
-            <input id="fechaVencimiento" name="fechaVencimiento" type="date"
-                   th:min="${hoy}" th:value="${fechaVencimiento}">
-            <span class="nota">Obligatoria para productos perecederos.</span>
-        </label>
+                <div class="form-grid form-grid--two">
+                    <label for="cantidad">Cantidad recibida
+                        <input id="cantidad" name="cantidad" type="text" inputmode="numeric"
+                               autocomplete="off" th:value="${cantidad}">
+                    </label>
+                    <label for="fechaVencimiento" id="grupoFecha">Fecha de vencimiento del lote
+                        <input id="fechaVencimiento" name="fechaVencimiento" type="date"
+                               th:min="${hoy}" th:value="${fechaVencimiento}">
+                        <span class="field-hint">Obligatoria para productos perecederos.</span>
+                    </label>
+                </div>
 
-        <button class="boton" type="submit">Registrar entrada</button>
-    </form>
+                <div class="form-actions form-actions--end">
+                    <button class="boton boton-principal" type="submit">Registrar entrada <span aria-hidden="true">→</span></button>
+                </div>
+            </form>
+        </section>
+
+        <aside class="workspace-aside">
+            <section class="guide-card guide-card--accent">
+                <span class="guide-kicker">GUÍA DE REGISTRO</span>
+                <h2>Registra la recepción en tres pasos</h2>
+                <ol class="guide-steps">
+                    <li><span>1</span><div><strong>Selecciona el producto</strong><small>Identifica qué mercancía ingresó.</small></div></li>
+                    <li><span>2</span><div><strong>Indica la cantidad</strong><small>Registra las unidades recibidas.</small></div></li>
+                    <li><span>3</span><div><strong>Completa el lote</strong><small>Incluye vencimiento cuando corresponda.</small></div></li>
+                </ol>
+            </section>
+            <section class="guide-card guide-card--soft">
+                <div class="guide-card-icon" aria-hidden="true">i</div>
+                <h3>¿Qué ocurre al guardar?</h3>
+                <p>Se registra una entrada asociada a un lote y aumenta el stock disponible del producto.</p>
+            </section>
+        </aside>
+    </div>
 </main>
 
 <script>

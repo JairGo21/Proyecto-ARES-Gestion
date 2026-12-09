@@ -1,0 +1,220 @@
+[INFO] Scanning for projects...
+[INFO] Loaded 24717 auto-discovered prefixes for remote repository central (prefixes-central.txt)
+[INFO] 
+[INFO] --------------------------< co.edu.unal:ares >--------------------------
+[INFO] Building  0.0.1-SNAPSHOT
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] Loaded 24717 auto-discovered prefixes for remote repository maven-central (prefixes-maven-central.txt)
+[WARNING] Could not transfer metadata /.meta/prefixes.txt from/to flyway-community-db-support (https://maven.pkg.github.com/flyway/flyway-community-db-support): HTTP Status: 401
+[WARNING] Could not transfer metadata /.meta/prefixes.txt from/to MavenFeed (https://red-gate.pkgs.visualstudio.com/MavenFeed/_packaging/MavenFeed/maven/v1/): HTTP Status: 401
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ ares ---
+[INFO] Copying 1 resource from src\main\resources to target\classes
+[INFO] Copying 22 resources from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ ares ---
+[INFO] Loaded 64 auto-discovered prefixes for remote repository apache.snapshots (prefixes-apache.snapshots.txt)
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ ares ---
+[INFO] Copying 1 resource from src\test\resources to target\test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ ares ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ ares ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running ares.AresApplicationTests
+11:26:50.766 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [ares.AresApplicationTests]: AresApplicationTests does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+11:26:51.048 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration ares.AresApplication for test class ares.AresApplicationTests
+11:26:51.215 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [ares.AresApplicationTests]: AresApplicationTests does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+11:26:51.218 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration ares.AresApplication for test class ares.AresApplicationTests
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.2)
+
+2026-12-02T11:26:51.968-05:00  INFO 42692 --- [ares] [           main] ares.AresApplicationTests                : Starting AresApplicationTests using Java 21.0.6 with PID 42692 (started by sebas in C:\Users\sebas\OneDrive\Escritorio\Ingeso\Ares2\Proyecto-ARES-Gestion)
+2026-12-02T11:26:51.971-05:00  INFO 42692 --- [ares] [           main] ares.AresApplicationTests                : The following 1 profile is active: "test"
+2026-12-02T11:26:53.486-05:00  INFO 42692 --- [ares] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-02T11:26:53.564-05:00  INFO 42692 --- [ares] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 42 ms. Found 0 JPA repository interfaces.
+2026-12-02T11:26:54.682-05:00  INFO 42692 --- [ares] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-12-02T11:26:55.270-05:00  INFO 42692 --- [ares] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection conn0: url=jdbc:h2:mem:ares-pruebas user=SA
+2026-12-02T11:26:55.273-05:00  INFO 42692 --- [ares] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-12-02T11:26:55.297-05:00  INFO 42692 --- [ares] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:h2:mem:ares-pruebas (H2 2.4)
+2026-12-02T11:26:55.411-05:00  WARN 42692 --- [ares] [           main] o.f.c.internal.database.base.Database    : Using H2 2.4.240 which is newer than the version Flyway has been verified with. The latest verified version of H2 is 2.3.232.
+2026-12-02T11:26:55.514-05:00  INFO 42692 --- [ares] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "PUBLIC"."flyway_schema_history" does not exist yet
+2026-12-02T11:26:55.520-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 7 migrations (execution time 00:00.053s)
+2026-12-02T11:26:55.535-05:00  INFO 42692 --- [ares] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "PUBLIC"."flyway_schema_history" ...
+2026-12-02T11:26:55.623-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "PUBLIC": << Empty Schema >>
+2026-12-02T11:26:55.658-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "PUBLIC" to version "1 - esquema inicial"
+2026-12-02T11:26:55.797-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "PUBLIC" to version "2 - datos prueba"
+2026-12-02T11:26:55.848-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "PUBLIC" to version "3 - codigo barras producto"
+2026-12-02T11:26:55.891-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "PUBLIC" to version "4 - continuar secuencia de lotes"
+2026-12-02T11:26:55.920-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "PUBLIC" to version "5 - temporadas altas cu05"
+2026-12-02T11:26:55.956-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "PUBLIC" to version "6 - datos prueba sugerido cu02"
+2026-12-02T11:26:56.014-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "PUBLIC" to version "7 - anulacion movimientos"
+2026-12-02T11:26:56.134-05:00  INFO 42692 --- [ares] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 7 migrations to schema "PUBLIC", now at version v7 (execution time 00:00.319s)
+2026-12-02T11:26:56.441-05:00  INFO 42692 --- [ares] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-12-02T11:26:56.689-05:00  INFO 42692 --- [ares] [           main] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.13.Final
+2026-12-02T11:26:57.961-05:00  INFO 42692 --- [ares] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-02T11:26:58.113-05:00  INFO 42692 --- [ares] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:h2:mem:ares-pruebas]
+	Database driver: H2 JDBC Driver
+	Database dialect: H2Dialect
+	Database version: 2.4.240
+	Default catalog/schema: ARES-PRUEBAS/PUBLIC
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: 100
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-02T11:27:00.055-05:00  INFO 42692 --- [ares] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-02T11:27:00.069-05:00  INFO 42692 --- [ares] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-02T11:27:00.584-05:00  WARN 42692 --- [ares] [           main] JpaBaseConfiguration$JpaWebConfiguration : spring.jpa.open-in-view is enabled by default. Therefore, database queries may be performed during view rendering. Explicitly configure spring.jpa.open-in-view to disable this warning
+2026-12-02T11:27:01.636-05:00  INFO 42692 --- [ares] [           main] ares.AresApplicationTests                : Started AresApplicationTests in 10.272 seconds (process running for 13.743)
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A Java agent has been loaded dynamically (C:\Users\sebas\.m2\repository\net\bytebuddy\byte-buddy-agent\1.18.15\byte-buddy-agent-1.18.15.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.44 s -- in ares.AresApplicationTests
+[INFO] Running ares.datos.PersistenciaAnulacionTest
+2026-12-02T11:27:02.568-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.datos.PersistenciaAnulacionTest]: PersistenciaAnulacionTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:02.636-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.datos.PersistenciaAnulacionTest
+2026-12-02T11:27:02.638-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.datos.PersistenciaAnulacionTest]: PersistenciaAnulacionTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:02.642-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.datos.PersistenciaAnulacionTest
+2026-12-02T11:27:03.873-05:00  WARN 42692 --- [ares] [           main] org.hibernate.orm.jdbc.error             : HHH000247: ErrorCode: 23513, SQLState: 23513
+2026-12-02T11:27:03.873-05:00  WARN 42692 --- [ares] [           main] org.hibernate.orm.jdbc.error             : Violaci¢n de Check constraint: "CK_MOVIMIENTO_ANULACION: "
+Check constraint violation: "CK_MOVIMIENTO_ANULACION: "; SQL statement:
+update movimiento_inventario set anulado = true where id = ? [23513-240]
+2026-12-02T11:27:04.320-05:00  WARN 42692 --- [ares] [           main] org.hibernate.orm.jdbc.error             : HHH000247: ErrorCode: 23513, SQLState: 23513
+2026-12-02T11:27:04.322-05:00  WARN 42692 --- [ares] [           main] org.hibernate.orm.jdbc.error             : Violaci¢n de Check constraint: "CK_MOVIMIENTO_ANULACION: "
+Check constraint violation: "CK_MOVIMIENTO_ANULACION: "; SQL statement:
+update movimiento_inventario set motivo_anulacion = 'Suelto' where id = ? [23513-240]
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.765 s -- in ares.datos.PersistenciaAnulacionTest
+[INFO] Running ares.datos.PersistenciaTest
+2026-12-02T11:27:04.338-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.datos.PersistenciaTest]: PersistenciaTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:04.345-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.datos.PersistenciaTest
+2026-12-02T11:27:04.349-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.datos.PersistenciaTest]: PersistenciaTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:04.354-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.datos.PersistenciaTest
+2026-12-02T11:27:04.567-05:00  INFO 42692 --- [ares] [           main] org.hibernate.orm.collection             : HHH90030005: Detaching an uninitialized collection with queued operations from a session: [ares.negocio.dominio.Producto.lotes with owner id '6']
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.363 s -- in ares.datos.PersistenciaTest
+[INFO] Running ares.negocio.dominio.AlertaTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.018 s -- in ares.negocio.dominio.AlertaTest
+[INFO] Running ares.negocio.dominio.LoteTest
+[INFO] Tests run: 41, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.125 s -- in ares.negocio.dominio.LoteTest
+[INFO] Running ares.negocio.dominio.MovimientoInventarioTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.030 s -- in ares.negocio.dominio.MovimientoInventarioTest
+[INFO] Running ares.negocio.dominio.ProductoRecibirLoteTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.034 s -- in ares.negocio.dominio.ProductoRecibirLoteTest
+[INFO] Running ares.negocio.dominio.ProductoSugeridoTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.022 s -- in ares.negocio.dominio.ProductoSugeridoTest
+[INFO] Running ares.negocio.dominio.ProductoTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.021 s -- in ares.negocio.dominio.ProductoTest
+[INFO] Running ares.negocio.dominio.SugeridoCompraTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in ares.negocio.dominio.SugeridoCompraTest
+[INFO] Running ares.negocio.servicio.AnulacionServiceTest
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.050 s -- in ares.negocio.servicio.AnulacionServiceTest
+[INFO] Running ares.negocio.servicio.EntradaServiceTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.016 s -- in ares.negocio.servicio.EntradaServiceTest
+[INFO] Running ares.negocio.servicio.HistorialVentasIntegracionTest
+2026-12-02T11:27:05.053-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.negocio.servicio.HistorialVentasIntegracionTest]: HistorialVentasIntegracionTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:05.112-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.negocio.servicio.HistorialVentasIntegracionTest
+2026-12-02T11:27:05.114-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.negocio.servicio.HistorialVentasIntegracionTest]: HistorialVentasIntegracionTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:05.116-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.negocio.servicio.HistorialVentasIntegracionTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.233 s -- in ares.negocio.servicio.HistorialVentasIntegracionTest
+[INFO] Running ares.negocio.servicio.HistorialVentasServiceTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in ares.negocio.servicio.HistorialVentasServiceTest
+[INFO] Running ares.negocio.servicio.ProductoServiceTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.026 s -- in ares.negocio.servicio.ProductoServiceTest
+[INFO] Running ares.negocio.servicio.SugeridoIntegracionTest
+2026-12-02T11:27:05.323-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.negocio.servicio.SugeridoIntegracionTest]: SugeridoIntegracionTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:05.327-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.negocio.servicio.SugeridoIntegracionTest
+2026-12-02T11:27:05.331-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.negocio.servicio.SugeridoIntegracionTest]: SugeridoIntegracionTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:05.334-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.negocio.servicio.SugeridoIntegracionTest
+[ERROR] Tests run: 8, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.575 s <<< FAILURE! -- in ares.negocio.servicio.SugeridoIntegracionTest
+[ERROR] ares.negocio.servicio.SugeridoIntegracionTest.productoSinHistorialSeSenalaYUsaSoloElMinimo -- Time elapsed: 0.058 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 8 de m¡nimo menos 3 de stock ==> expected: <5> but was: <9>
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:158)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:139)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:201)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:152)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:590)
+	at ares.negocio.servicio.SugeridoIntegracionTest.productoSinHistorialSeSenalaYUsaSoloElMinimo(SugeridoIntegracionTest.java:76)
+
+[INFO] Running ares.negocio.servicio.SugeridoServiceTest
+[INFO] Tests run: 23, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.069 s -- in ares.negocio.servicio.SugeridoServiceTest
+[INFO] Running ares.negocio.servicio.VencimientoServiceTest
+[INFO] Tests run: 25, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.049 s -- in ares.negocio.servicio.VencimientoServiceTest
+[INFO] Running ares.presentacion.EntradaControllerTest
+2026-12-02T11:27:06.022-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.EntradaControllerTest]: EntradaControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:06.061-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.EntradaControllerTest
+2026-12-02T11:27:06.063-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.EntradaControllerTest]: EntradaControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:06.066-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.EntradaControllerTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.395 s -- in ares.presentacion.EntradaControllerTest
+[INFO] Running ares.presentacion.FilaVencimientoTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.034 s -- in ares.presentacion.FilaVencimientoTest
+[INFO] Running ares.presentacion.MovimientoControllerTest
+2026-12-02T11:27:06.459-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.MovimientoControllerTest]: MovimientoControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:06.463-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.MovimientoControllerTest
+2026-12-02T11:27:06.466-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.MovimientoControllerTest]: MovimientoControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:06.469-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.MovimientoControllerTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.293 s -- in ares.presentacion.MovimientoControllerTest
+[INFO] Running ares.presentacion.ProductoControllerTest
+2026-12-02T11:27:06.753-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.ProductoControllerTest]: ProductoControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:06.755-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.ProductoControllerTest
+2026-12-02T11:27:06.757-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.ProductoControllerTest]: ProductoControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:06.759-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.ProductoControllerTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.081 s -- in ares.presentacion.ProductoControllerTest
+[INFO] Running ares.presentacion.SugeridoControllerTest
+2026-12-02T11:27:06.836-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.SugeridoControllerTest]: SugeridoControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:06.838-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.SugeridoControllerTest
+2026-12-02T11:27:06.840-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.SugeridoControllerTest]: SugeridoControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:06.843-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.SugeridoControllerTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.239 s -- in ares.presentacion.SugeridoControllerTest
+[INFO] Running ares.presentacion.VencimientoControllerTest
+2026-12-02T11:27:07.077-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.VencimientoControllerTest]: VencimientoControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:07.080-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.VencimientoControllerTest
+2026-12-02T11:27:07.083-05:00  INFO 42692 --- [ares] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [ares.presentacion.VencimientoControllerTest]: VencimientoControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-02T11:27:07.085-05:00  INFO 42692 --- [ares] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration ares.AresApplication for test class ares.presentacion.VencimientoControllerTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.222 s -- in ares.presentacion.VencimientoControllerTest
+[INFO] Running ares.utilidades.FechaHoraBogotaTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in ares.utilidades.FechaHoraBogotaTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[ERROR] Failures: 
+[ERROR]   SugeridoIntegracionTest.productoSinHistorialSeSenalaYUsaSoloElMinimo:76 8 de m¡nimo menos 3 de stock ==> expected: <5> but was: <9>
+[INFO] 
+[ERROR] Tests run: 284, Failures: 1, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[ERROR] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  27.881 s
+[INFO] Finished at: 2026-12-02T11:27:07-05:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.6:test (default-test) on project ares: There are test failures.
+[ERROR] 
+[ERROR] See C:\Users\sebas\OneDrive\Escritorio\Ingeso\Ares2\Proyecto-ARES-Gestion\target\surefire-reports for the individual test results.
+[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
