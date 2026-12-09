@@ -163,8 +163,8 @@ class PersistenciaAnulacionTest {
         em.clear();
 
         // listarVentasPorProductoEnRango NO debe devolver la anulada
-        var desde = java.time.LocalDateTime.now().minusHours(1);
-        var hasta = java.time.LocalDateTime.now().plusHours(1);
+        var desde = vigente.getFecha().minusHours(1);
+        var hasta = vigente.getFecha().plusHours(1);
         var ventas = movimientoRepository.listarVentasPorProductoEnRango(producto.getId(), desde, hasta);
 
         assertEquals(1, ventas.size(), "Solo la venta vigente debe aparecer");
